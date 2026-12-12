@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Tischkarten</title>
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/karten.css">
+</head>
+<body>
+  <div class="toolbar no-print">
+    <b>Druckvorschau</b>
+    <label>Anzahl Seiten <input type="number" id="pages" value="1" min="1" max="30"></label>
+    <label><input type="checkbox" id="pw-on" checked> Passwort aufdrucken</label>
+    <label>Text <input id="headline" value="Teilt eure Fotos mit uns!"></label>
+    <button class="btn primary" id="print">🖨 Drucken</button>
+    <span class="muted small">Tipp: im Druckdialog „Ränder: keine“ und „Hintergrundgrafiken“ wählen.</span>
+  </div>
+  <div id="sheets"></div>
+  <script src="/karten.js" type="module"></script>
+</body>
+</html>

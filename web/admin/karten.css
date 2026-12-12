@@ -1,0 +1,34 @@
+@page { size: A4 portrait; margin: 0; }
+body { background: #ddd; margin: 0; }
+.toolbar { position: sticky; top: 0; z-index: 5; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: .7rem 1rem; background: #fff; border-bottom: 1px solid #ccc; font-size: .9rem; }
+.toolbar label { display: inline-flex; gap: .4rem; align-items: center; margin: 0; font-weight: 400; }
+.toolbar input[type=number] { width: 70px; }
+.toolbar input#headline { width: 240px; }
+.toolbar input[type=checkbox] { width: auto; }
+.sheet { width: 210mm; height: 297mm; margin: 10mm auto; background: #fff; display: grid; box-shadow: 0 4px 20px rgba(0,0,0,.2); overflow: hidden; page-break-after: always; break-after: page; }
+.sheet.cards { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.sheet.poster { grid-template-columns: 1fr; }
+.kcard { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10mm 9mm; background: var(--bg); color: var(--text); border: .2mm dashed #bbb; }
+.kcard::before { content: ''; position: absolute; inset: 5mm; border: .6mm solid var(--accent); border-radius: 4mm; pointer-events: none; }
+.kcard h1 { font-size: 26pt; margin: 0 0 1mm; color: var(--primary); }
+.kcard .sub { font-size: 11pt; margin: 0 0 4mm; opacity: .8; }
+.kcard .head { font-size: 13pt; font-weight: 600; margin: 0 0 4mm; }
+.kcard .qr { width: 44mm; background: #fff; padding: 2mm; border-radius: 3mm; }
+.kcard .url { font-size: 11pt; font-weight: 700; margin: 4mm 0 1mm; word-break: break-all; }
+.kcard .pw { font-size: 11pt; margin: 0 0 3mm; }
+.kcard .steps { font-size: 9pt; line-height: 1.5; margin: 0; opacity: .85; }
+.poster .kcard { border: 0; padding: 22mm; }
+.poster .kcard::before { inset: 10mm; border-width: 1mm; border-radius: 8mm; }
+.poster h1 { font-size: 54pt; }
+.poster .sub { font-size: 20pt; }
+.poster .head { font-size: 26pt; margin-bottom: 10mm; }
+.poster .qr { width: 110mm; padding: 4mm; }
+.poster .url { font-size: 22pt; margin-top: 10mm; }
+.poster .pw { font-size: 20pt; }
+.poster .steps { font-size: 15pt; }
+@media print {
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  .sheet { margin: 0; box-shadow: none; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

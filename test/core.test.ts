@@ -1,0 +1,78 @@
+// Unit-Tests: node --test test/*.test.ts
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+// Eigene, leere Datenbank für die Tests
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-party-test-'));
+process.env.DATA_DIR = tmp;
+process.env.BOX_GALLERY_HOSTS = 'fotobox.example.com';
+const { parseGallery, takenFromName } = await import('../src/boxsync.ts');
+const { boxGalleryAllowed, createEvent, cleanSettings } = await import('../src/db.ts');
+const { createGuest } = await import('../src/db.ts');
+const { hand, reroll, checkTaskForUpload } = await import('../src/bingo.ts');
+const { writeZip } = await import('../src/zip.ts');
+
+test('Galerie-Seite: nur Bilder unter <galerie>/images/', () => {
+  const url = 'https://fotobox.example.com/bilder/feier/';
+  const html = `
+    <a href="https://fotobox.example.com/bilder/feier/images/20261220_210000.jpg"><img src="thumbs/20261220_210000.jpg"></a>
+    <a href="images/20261220_200000.jpg">relativ</a>
+    <a href="images/20261220_200000.jpg">doppelt</a>
+    <a href="https://fotobox.example.com/bilder/andere/images/fremd.jpg">andere Galerie</a>
+    <a href="https://evil.example/images/x.jpg">fremder Host</a>
+    <a href="whatsapp://send?text=https%3A%2F%2Ffotobox.example.com%2Fbilder%2Ffeier%2Fimages%2Fy.jpg">teilen</a>
+    <a href="images/../../etc/passwd.jpg">Pfad</a>`;
+  assert.deepEqual(parseGallery(html, url), ['20261220_200000.jpg', '20261220_210000.jpg']);
+});
+
+test('Aufnahmezeit aus dem Dateinamen', () => {
+  assert.equal(typeof takenFromName('20261220_213015.jpg'), 'string');
+  assert.equal(takenFromName('IMG_1234.jpg'), null);
+});
+
+test('Fotobox-Galerie nur per https auf freigegebenen Hosts', () => {
+  assert.equal(boxGalleryAllowed('https://fotobox.example.com/a/'), true);
+  assert.equal(boxGalleryAllowed('http://fotobox.example.com/a/'), false);
+  assert.equal(boxGalleryAllowed('https://other.example.com/a/'), false);
+  assert.equal(boxGalleryAllowed('https://user:pw@fotobox.example.com/a/'), false);
+  assert.equal(cleanSettings({ boxGalleryUrl: 'https://fotobox.example.com/a/index.php' }).boxGalleryUrl, 'https://fotobox.example.com/a/');
+  assert.equal(cleanSettings({ boxGalleryUrl: 'https://evil.example/' }).boxGalleryUrl, '');
+});
+
+test('Bingo: Hand füllen, neu mischen, Aufgaben nur einmal', async () => {
+  const { db } = await import('../src/db.ts');
+  const ev = createEvent({ slug: 'test-feier', title: 'Test', password: 'probe', settings: { handSize: 3 } });
+  assert.notEqual(typeof ev, 'string');
+  if (typeof ev === 'string') return;
+  const ins = db.prepare('INSERT INTO tasks (event_id, text, points, once, created_at) VALUES (?, ?, 1, ?, ?)');
+  for (let i = 0; i < 8; i++) ins.run(ev.id, `Aufgabe ${i}`, i === 0 ? 1 : 0, new Date().toISOString());
+  const a = createGuest(ev.id, 'Anna').guest;
+  const b = createGuest(ev.id, 'Ben').guest;
+  const h1 = hand(ev, a);
+  assert.equal(h1.length, 3);
+  const h2 = reroll(ev, a);
+  assert.equal(h2.length, 3);
+  assert.equal(h2.filter((t) => h1.some((x) => x.id === t.id)).length, 0, 'neu gemischt = andere Aufgaben');
+  // „Nur einmal“: Ben erledigt sie, für Anna ist sie danach zu spät
+  const once = db.prepare('SELECT id FROM tasks WHERE event_id = ? AND once = 1').get(ev.id) as any;
+  db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, created_at) VALUES (?, ?, 'guest', ?, 'x', ?)`).run(ev.id, b.id, once.id, new Date().toISOString());
+  assert.equal(typeof checkTaskForUpload(ev, a, once.id), 'string');
+  assert.ok(!hand(ev, a).some((t) => t.id === once.id));
+});
+
+test('ZIP lässt sich entpacken', async () => {
+  const f1 = path.join(tmp, 'a.jpg'); fs.writeFileSync(f1, Buffer.alloc(5000, 1));
+  const f2 = path.join(tmp, 'b.jpg'); fs.writeFileSync(f2, Buffer.from('hallo'));
+  const out = path.join(tmp, 'test.zip');
+  const ws = fs.createWriteStream(out);
+  await writeZip(ws, [{ name: 'feier/Anna/a.jpg', path: f1 }, { name: 'feier/Bén/b.jpg', path: f2 }, { name: 'fehlt.jpg', path: path.join(tmp, 'nix') }]);
+  await new Promise<void>((r) => ws.end(r));
+  const list = execFileSync('unzip', ['-l', out]).toString();
+  assert.match(list, /feier\/Anna\/a\.jpg/);
+  assert.match(list, /2 files/);
+  execFileSync('unzip', ['-tq', out]);
+});

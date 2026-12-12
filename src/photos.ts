@@ -1,0 +1,182 @@
+// Bilder: Speichern (EXIF/GPS wird entfernt, Ausrichtung angewendet), Vorschaugrößen, Abfragen.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import sharp from 'sharp';
+import { db, now, eventDir, type EventRow, type Guest } from './db.ts';
+
+sharp.cache(false);
+sharp.concurrency(1);
+
+export const SIZES = { full: 'jpg', preview: 'webp', thumb: 'webp' } as const;
+export type Size = keyof typeof SIZES;
+export const MAX_UPLOAD = 40 * 1024 * 1024;
+
+/* ---------- Verarbeitungs-Warteschlange ----------
+ * Höchstens PROCESS_SLOTS Bilder gleichzeitig (Speicher: ein 48-MP-Foto braucht dekodiert ~150 MB).
+ * Reihenfolge: zuerst Vorrang (Bingo-Fotos, Fotobox, Titelbild), dann reihum je Feier –
+ * ein Massen-Upload auf Feier A bremst Feier B nicht aus.
+ */
+const SLOTS = Math.max(1, Number(process.env.PROCESS_SLOTS ?? 3));
+let running = 0;
+let seq = 0;
+interface Waiter { prio: number; eventId: number; seq: number; go: () => void }
+const waiting: Waiter[] = [];
+const lastServed = new Map<number, number>();
+function nextWaiter(): Waiter | undefined {
+  if (!waiting.length) return undefined;
+  const best = Math.max(...waiting.map((w) => w.prio));
+  const cands = waiting.filter((w) => w.prio === best);
+  // Feier, die am längsten nicht dran war; innerhalb der Feier der älteste Auftrag
+  cands.sort((a, b) => (lastServed.get(a.eventId) ?? 0) - (lastServed.get(b.eventId) ?? 0) || a.seq - b.seq);
+  const w = cands[0];
+  waiting.splice(waiting.indexOf(w), 1);
+  return w;
+}
+async function slot<T>(eventId: number, prio: number, fn: () => Promise<T>): Promise<T> {
+  // Ein frei werdender Platz wird direkt übergeben (running bleibt gleich), damit sich niemand dazwischendrängt
+  if (running >= SLOTS) await new Promise<void>((go) => waiting.push({ prio, eventId, seq: seq++, go }));
+  else running++;
+  lastServed.set(eventId, ++seq);
+  try { return await fn(); } finally {
+    const w = nextWaiter();
+    if (w) w.go(); else running--;
+  }
+}
+export const queueStats = () => ({ running, waiting: waiting.length, slots: SLOTS });
+
+export const fileFor = (eventId: number, size: Size, file: string) => path.join(eventDir(eventId), size, `${file}.${SIZES[size]}`);
+
+/** Schreibt full/preview/thumb. Metadaten (inkl. GPS) fallen dabei weg, weil sharp sie ohne withMetadata() nicht übernimmt. */
+export async function renderImage(buf: Buffer, eventId: number, maxEdge: number, prio = 0): Promise<{ file: string; width: number; height: number; bytes: number }> {
+  return slot(eventId, prio, async () => {
+    const file = crypto.randomBytes(12).toString('hex');
+    const base = sharp(buf, { failOn: 'none', limitInputPixels: 120_000_000 }).rotate();
+    const dir = eventDir(eventId);
+    for (const s of Object.keys(SIZES)) fs.mkdirSync(path.join(dir, s), { recursive: true });
+    const full = await base.clone().resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 88, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true });
+    fs.writeFileSync(fileFor(eventId, 'full', file), full.data);
+    await sharp(full.data).resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(fileFor(eventId, 'preview', file));
+    await sharp(full.data).resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 72 }).toFile(fileFor(eventId, 'thumb', file));
+    return { file, width: full.info.width, height: full.info.height, bytes: full.data.length };
+  });
+}
+
+export function removeFiles(eventId: number, file: string): void {
+  for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
+}
+
+export interface PhotoInput { guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null }
+export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Promise<{ id: number; duplicate: boolean }> {
+  if (inp.hash) {
+    const dup = db.prepare('SELECT id FROM photos WHERE event_id = ? AND hash = ?').get(ev.id, inp.hash) as any;
+    if (dup) return { id: dup.id, duplicate: true };
+  }
+  // Vorrang: Bingo-Fotos (der Gast wartet auf seine neue Karte) und die Fotobox
+  const r = await renderImage(buf, ev.id, ev.settings.maxEdge, inp.taskId || inp.source === 'box' ? 1 : 0);
+  const approved = inp.source === 'guest' && ev.settings.premoderate ? 0 : 1;
+  try {
+    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      ev.id, inp.guest?.id ?? null, inp.source, inp.taskId, r.file, r.width, r.height, r.bytes, inp.takenAt, now(), approved, inp.hash, inp.origin ?? null);
+    return { id: Number(res.lastInsertRowid), duplicate: false };
+  } catch (e: any) {
+    removeFiles(ev.id, r.file);
+    // Gleichzeitig zweimal dasselbe Bild hochgeladen
+    const dup = inp.hash ? db.prepare('SELECT id FROM photos WHERE event_id = ? AND hash = ?').get(ev.id, inp.hash) as any : null;
+    if (dup) return { id: dup.id, duplicate: true };
+    throw e;
+  }
+}
+
+const SELECT = `SELECT p.id, p.file, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
+  g.name AS guest, t.text AS task, t.points AS points
+  FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id`;
+
+export function photoById(eventId: number, id: number): any {
+  return db.prepare(`${SELECT} WHERE p.event_id = ? AND p.id = ?`).get(eventId, id);
+}
+
+/** Was darf dieser Gast sehen? */
+export function visibleToGuest(ev: EventRow, g: Guest, p: any): boolean {
+  if (!p || p.hidden) return false;
+  if (p.guest_id === g.id) return true;
+  if (!p.approved) return false;
+  if (p.source === 'box' && !ev.settings.boxVisible) return false;
+  return ev.settings.visibility === 'all';
+}
+
+/** Galerie für Gäste, neueste zuerst, seitenweise über before=<id>. */
+export type Kind = 'all' | 'mine' | 'bingo' | 'shared' | 'box';
+export function guestPhotos(ev: EventRow, g: Guest, opts: { before?: number; limit?: number; mine?: boolean; after?: number; kind?: Kind }): any[] {
+  const limit = Math.min(200, Math.max(1, opts.limit ?? 60));
+  const where = ['p.event_id = ?', 'p.hidden = 0'];
+  const args: any[] = [ev.id];
+  if (opts.mine || ev.settings.visibility === 'own') { where.push('p.guest_id = ?'); args.push(g.id); }
+  else {
+    where.push('(p.approved = 1 OR p.guest_id = ?)'); args.push(g.id);
+    if (!ev.settings.boxVisible) where.push("p.source <> 'box'");
+  }
+  if (opts.kind) for (const w of kindWhere(opts.kind)) where.push(w);
+  if (opts.before) { where.push('p.id < ?'); args.push(opts.before); }
+  if (opts.after) { where.push('p.id > ?'); args.push(opts.after); }
+  return db.prepare(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`).all(...args, limit) as any[];
+}
+
+/** Filter nach Herkunft: Bingo = Gäste-Foto mit Aufgabe, Geteilt = Gäste-Foto ohne Aufgabe, Fotobox. */
+function kindWhere(kind: string): string[] {
+  if (kind === 'bingo') return ["p.source = 'guest'", 'p.task_id IS NOT NULL'];
+  if (kind === 'shared') return ["p.source = 'guest'", 'p.task_id IS NULL'];
+  if (kind === 'box') return ["p.source = 'box'"];
+  return [];
+}
+export function kindCounts(ev: EventRow, g: Guest) {
+  const own = ev.settings.visibility === 'own';
+  return db.prepare(`SELECT
+      SUM(CASE WHEN source = 'guest' AND task_id IS NOT NULL THEN 1 ELSE 0 END) AS bingo,
+      SUM(CASE WHEN source = 'guest' AND task_id IS NULL THEN 1 ELSE 0 END) AS shared,
+      SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box,
+      SUM(CASE WHEN guest_id = ? THEN 1 ELSE 0 END) AS mine
+    FROM photos WHERE event_id = ? AND hidden = 0 AND (approved = 1 OR guest_id = ?)
+      ${own ? 'AND guest_id = ?' : ''} ${ev.settings.boxVisible ? '' : "AND source <> 'box'"}`).get(...(own ? [g.id, ev.id, g.id, g.id] : [g.id, ev.id, g.id]));
+}
+
+/** Diashow: alle öffentlich sichtbaren Bilder (unabhängig von visibility=own – die Diashow läuft auf der Leinwand). */
+export function slideshowPhotos(ev: EventRow, after = 0, limit = 400): any[] {
+  return db.prepare(`${SELECT} WHERE p.event_id = ? AND p.hidden = 0 AND p.approved = 1 ${ev.settings.boxVisible ? '' : "AND p.source <> 'box'"}
+    AND p.id > ? ORDER BY p.id DESC LIMIT ?`).all(ev.id, after, limit) as any[];
+}
+
+export function adminPhotos(eventId: number, filter: string, before = 0, limit = 120): any[] {
+  const where = ['p.event_id = ?']; const args: any[] = [eventId];
+  if (filter === 'hidden') where.push('p.hidden = 1');
+  else if (filter === 'pending') where.push('p.approved = 0 AND p.hidden = 0');
+  else if (filter === 'box' || filter === 'bingo' || filter === 'shared') where.push(...kindWhere(filter));
+  if (before) { where.push('p.id < ?'); args.push(before); }
+  return db.prepare(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`).all(...args, Math.min(500, limit)) as any[];
+}
+
+export function setPhotoFlags(eventId: number, id: number, b: { hidden?: boolean; approved?: boolean }): boolean {
+  const p = db.prepare('SELECT id FROM photos WHERE event_id = ? AND id = ?').get(eventId, id);
+  if (!p) return false;
+  if (typeof b.hidden === 'boolean') db.prepare('UPDATE photos SET hidden = ? WHERE id = ?').run(Number(b.hidden), id);
+  if (typeof b.approved === 'boolean') db.prepare('UPDATE photos SET approved = ? WHERE id = ?').run(Number(b.approved), id);
+  return true;
+}
+
+export function deletePhoto(eventId: number, id: number): boolean {
+  const p = db.prepare('SELECT file FROM photos WHERE event_id = ? AND id = ?').get(eventId, id) as any;
+  if (!p) return false;
+  db.prepare('DELETE FROM photos WHERE id = ?').run(id);
+  removeFiles(eventId, p.file);
+  return true;
+}
+
+export function eventStats(eventId: number) {
+  return db.prepare(`SELECT COUNT(*) AS photos, COALESCE(SUM(bytes), 0) AS bytes,
+    SUM(CASE WHEN hidden = 1 THEN 1 ELSE 0 END) AS hidden,
+    SUM(CASE WHEN approved = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS pending,
+    SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box
+    FROM photos WHERE event_id = ?`).get(eventId);
+}

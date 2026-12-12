@@ -1,0 +1,83 @@
+/* Grundgerüst für Gäste-Seite, Diashow und Verwaltung. Farben kommen pro Feier als CSS-Variablen. */
+:root {
+  --primary: #7a5c4f;
+  --accent: #c9a27e;
+  --bg: #fbf7f2;
+  --text: #2e2723;
+  --card: color-mix(in srgb, var(--bg) 70%, white);
+  --line: color-mix(in srgb, var(--text) 14%, transparent);
+  --muted: color-mix(in srgb, var(--text) 60%, transparent);
+  --on-primary: #fff;
+  --danger: #b3261e;
+  --radius: 16px;
+  --shadow: 0 2px 14px color-mix(in srgb, var(--text) 12%, transparent);
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: "Cormorant Garamond", "Playfair Display", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color-scheme: light;
+}
+.font-modern { --font-head: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.font-verspielt { --font-head: "Chalkboard SE", "Comic Neue", "Marker Felt", "Segoe Print", "Bradley Hand", ui-rounded, cursive; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--font-body); color: var(--text); background: var(--bg);
+  -webkit-font-smoothing: antialiased; line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3 { font-family: var(--font-head); font-weight: 600; line-height: 1.15; margin: 0 0 .4em; }
+.font-modern h1, .font-modern h2, .font-modern h3 { font-weight: 700; letter-spacing: -.01em; }
+a { color: var(--primary); }
+[hidden] { display: none !important; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4em;
+  font: inherit; font-weight: 600; font-size: .95rem;
+  padding: .65em 1.1em; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); cursor: pointer; text-decoration: none;
+  transition: transform .08s ease, background .15s;
+}
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+.btn.big { font-size: 1.1rem; padding: .85em 1.4em; }
+.btn.small { font-size: .82rem; padding: .45em .85em; }
+.btn.block { display: flex; width: 100%; margin: .35rem 0; }
+.icon-btn { font-size: 1.4rem; background: none; border: 0; color: inherit; padding: .3rem .5rem; cursor: pointer; }
+
+input, textarea, select {
+  font: inherit; font-size: 16px; /* verhindert Zoom auf iOS */
+  width: 100%; padding: .7em .85em; border-radius: 12px;
+  border: 1px solid var(--line); background: #fff; color: #222;
+}
+input:focus, textarea:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 1px; }
+label { display: block; font-weight: 600; font-size: .9rem; margin: .8rem 0; }
+label > input, label > textarea, label > select { margin-top: .35rem; font-weight: 400; }
+
+.card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.2rem; }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+.center { text-align: center; }
+.row { display: flex; align-items: center; flex-wrap: wrap; }
+.row.center { justify-content: center; }
+.row.between { justify-content: space-between; }
+.row.end { justify-content: flex-end; }
+.gap { gap: .6rem; }
+.form-error { color: var(--danger); min-height: 1.2em; margin: .5rem 0 0; font-size: .9rem; }
+.hint { color: var(--muted); font-size: .85rem; }
+
+dialog.sheet {
+  border: 0; border-radius: 22px; padding: 1.3rem; width: min(440px, calc(100vw - 2rem));
+  background: var(--card); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.25);
+}
+dialog.sheet::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(2px); }
+dialog textarea { resize: vertical; }
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: var(--text); color: var(--bg); padding: .7em 1.1em; border-radius: 14px; z-index: 100;
+  max-width: min(92vw, 460px); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: .92rem; text-align: center;
+}
+.qr svg { width: 100%; height: auto; display: block; }

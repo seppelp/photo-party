@@ -1,0 +1,5 @@
+node_modules/
+data/
+.dev-login
+.DS_Store
+deploy/.env

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#7a5c4f">
+  <title>Feier</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="loading">
+  <!-- Anmeldung -->
+  <section id="login" class="view" hidden>
+    <header class="hero">
+      <div class="hero-img"></div>
+      <div class="hero-text">
+        <p class="kicker">Willkommen zur Feier</p>
+        <h1 class="ev-title"></h1>
+        <p class="ev-sub"></p>
+      </div>
+    </header>
+    <div class="card login-card">
+      <p class="ev-welcome"></p>
+      <form id="login-form" autocomplete="off">
+        <label>Passwort
+          <input id="login-pw" name="password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </label>
+        <label>Dein Name
+          <input id="login-name" name="name" maxlength="40" placeholder="z. B. Tante Gabi" autocomplete="given-name" required>
+        </label>
+        <button class="btn primary big block" type="submit">Los geht's 🎉</button>
+        <p class="form-error" id="login-error" role="alert"></p>
+      </form>
+      <p class="hint">Dein Name erscheint bei deinen Fotos und in der Rangliste des Foto-Bingos.</p>
+    </div>
+  </section>
+
+  <!-- App -->
+  <section id="app" class="view" hidden>
+    <header class="topbar">
+      <div class="topbar-title"><span class="ev-title"></span><small class="ev-sub"></small></div>
+      <button class="icon-btn" id="menu-btn" aria-label="Menü">☰</button>
+    </header>
+
+    <main>
+      <!-- Bingo -->
+      <div id="tab-bingo" class="tab">
+        <div class="intro">
+          <h2>Foto-Bingo</h2>
+          <p class="muted">Erledige Aufgaben mit einem Foto und sammle Punkte. Erledigt? Du bekommst sofort eine neue.</p>
+          <p class="stats" id="my-stats"></p>
+        </div>
+        <div id="hand" class="hand"></div>
+        <div class="row center gap">
+          <button class="btn" id="reroll-btn">🔀 Alle neu mischen</button>
+          <button class="btn" id="newtask-btn">✍️ Eigene Aufgabe</button>
+        </div>
+      </div>
+
+      <!-- Teilen -->
+      <div id="tab-share" class="tab" hidden>
+        <div class="intro">
+          <h2>Fotos teilen</h2>
+          <p class="muted">Wähle so viele Bilder aus, wie du magst – auch alle auf einmal. Lass die Seite offen, bis alles hochgeladen ist. Doppelte Bilder werden erkannt.</p>
+        </div>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="multi-input" accept="image/*" multiple hidden>
+          <span class="dz-icon">📷</span>
+          <span class="dz-text"><b>Fotos auswählen</b><br><small>oder hierher ziehen</small></span>
+        </label>
+        <p class="closed-note" id="closed-note" hidden>Das Hochladen ist für diese Feier beendet. Die Galerie kannst du weiter ansehen.</p>
+        <div id="queue-list" class="queue-list"></div>
+      </div>
+
+      <!-- Galerie -->
+      <div id="tab-gallery" class="tab" hidden>
+        <div class="row between gallery-head">
+          <div class="seg" role="tablist">
+            <button class="seg-btn active" data-filter="all">Alle</button>
+            <button class="seg-btn" data-filter="bingo">🎯 Bingo <small></small></button>
+            <button class="seg-btn" data-filter="shared">📷 Geteilt <small></small></button>
+            <button class="seg-btn" data-filter="box">📸 Fotobox <small></small></button>
+            <button class="seg-btn" data-filter="mine">Meine <small></small></button>
+          </div>
+        </div>
+        <p class="hint" id="own-only-hint" hidden>Bei dieser Feier siehst du nur deine eigenen Bilder.</p>
+        <div id="grid" class="grid"></div>
+        <div id="grid-end" class="grid-end"></div>
+      </div>
+
+      <!-- Rangliste -->
+      <div id="tab-ranking" class="tab" hidden>
+        <div class="intro"><h2>Rangliste 🏆</h2><p class="muted">Punkte für erledigte Bingo-Aufgaben.</p></div>
+        <ol id="ranking" class="ranking"></ol>
+      </div>
+    </main>
+
+    <div id="upload-pill" class="upload-pill" hidden>
+      <div class="pill-bar"><div class="pill-fill"></div></div>
+      <span class="pill-text"></span>
+    </div>
+
+    <nav class="bottomnav">
+      <button data-tab="bingo" class="active"><span>🎯</span>Bingo</button>
+      <button data-tab="share"><span>➕</span>Teilen</button>
+      <button data-tab="gallery"><span>🖼️</span>Galerie</button>
+      <button data-tab="ranking" id="nav-ranking"><span>🏆</span>Rangliste</button>
+    </nav>
+  </section>
+
+  <!-- Menü -->
+  <dialog id="menu" class="sheet">
+    <h3>Hallo <span class="me-name"></span>!</h3>
+    <button class="btn block" id="invite-btn">📲 Andere einladen (QR-Code)</button>
+    <button class="btn block" id="rename-btn">✏️ Namen ändern</button>
+    <a class="btn block" href="/diashow" target="_blank" rel="noopener">📺 Diashow öffnen</a>
+    <button class="btn block ghost" id="logout-btn">Abmelden</button>
+    <button class="btn block ghost" data-close>Schließen</button>
+  </dialog>
+
+  <dialog id="invite" class="sheet">
+    <h3>Scannen &amp; mitmachen</h3>
+    <div class="qr" id="invite-qr"></div>
+    <p class="center"><b id="invite-url"></b></p>
+    <button class="btn block" data-close>Schließen</button>
+  </dialog>
+
+  <dialog id="prompt" class="sheet">
+    <h3 id="prompt-title"></h3>
+    <form id="prompt-form">
+      <textarea id="prompt-input" rows="3" maxlength="200"></textarea>
+      <p class="form-error" id="prompt-error"></p>
+      <div class="row gap end">
+        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary" id="prompt-ok">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Großansicht -->
+  <div id="lightbox" class="lightbox" hidden>
+    <button class="lb-close" aria-label="Schließen">✕</button>
+    <button class="lb-prev" aria-label="Vorheriges">‹</button>
+    <img class="lb-img" alt="">
+    <button class="lb-next" aria-label="Nächstes">›</button>
+    <div class="lb-info">
+      <div><b class="lb-guest"></b> <span class="lb-time muted"></span><div class="lb-task"></div></div>
+      <div class="lb-actions">
+        <a class="btn small lb-dl" download>⬇︎ Laden</a>
+        <button class="btn small danger lb-del">Löschen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

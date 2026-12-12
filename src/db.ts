@@ -1,0 +1,329 @@
+// Datenbank (SQLite, in Node eingebaut). Eine Datei unter DATA_DIR/party.db, dazu die Bilder unter DATA_DIR/events/<id>/.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { SEED_POOLS } from './seed-tasks.ts';
+
+export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'));
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+export const db = new DatabaseSync(path.join(DATA_DIR, 'party.db'));
+db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL DEFAULT '',
+  welcome TEXT NOT NULL DEFAULT '',
+  password TEXT NOT NULL,
+  theme TEXT NOT NULL DEFAULT '{}',
+  settings TEXT NOT NULL DEFAULT '{}',
+  cover TEXT,
+  box_token TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS guests (
+  id INTEGER PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  token_hash TEXT UNIQUE NOT NULL,
+  created_at TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  blocked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pools (
+  id INTEGER PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  description TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS library (
+  id INTEGER PRIMARY KEY,
+  pool_id INTEGER NOT NULL REFERENCES pools(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  points INTEGER NOT NULL DEFAULT 1,
+  once INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  points INTEGER NOT NULL DEFAULT 1,
+  once INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  guest_id INTEGER REFERENCES guests(id) ON DELETE SET NULL,
+  source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hand (
+  guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  dealt_at TEXT NOT NULL,
+  PRIMARY KEY (guest_id, task_id)
+);
+CREATE TABLE IF NOT EXISTS skipped (
+  guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  PRIMARY KEY (guest_id, task_id)
+);
+CREATE TABLE IF NOT EXISTS photos (
+  id INTEGER PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  guest_id INTEGER REFERENCES guests(id) ON DELETE SET NULL,
+  source TEXT NOT NULL DEFAULT 'guest',
+  task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+  file TEXT NOT NULL,
+  width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  taken_at TEXT,
+  created_at TEXT NOT NULL,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  approved INTEGER NOT NULL DEFAULT 1,
+  hash TEXT,
+  UNIQUE (event_id, hash)
+);
+CREATE INDEX IF NOT EXISTS photos_event ON photos(event_id, id);
+CREATE INDEX IF NOT EXISTS photos_task ON photos(task_id);
+CREATE INDEX IF NOT EXISTS tasks_event ON tasks(event_id);
+CREATE TABLE IF NOT EXISTS admins (
+  name TEXT PRIMARY KEY,
+  hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  exp INTEGER NOT NULL
+);
+`);
+
+// Migration: Gastgeber-Konten gehören zu genau einer Feier (event_id); NULL = Verwaltung mit Zugriff auf alles
+if (!(db.prepare('PRAGMA table_info(admins)').all() as any[]).some((c) => c.name === 'event_id'))
+  db.exec('ALTER TABLE admins ADD COLUMN event_id INTEGER REFERENCES events(id) ON DELETE CASCADE');
+// Migration: Herkunft eines Fotobox-Bildes (Dateiname in der Fotobox-Galerie), damit der Abgleich nichts doppelt lädt
+if (!(db.prepare('PRAGMA table_info(photos)').all() as any[]).some((c) => c.name === 'origin')) {
+  db.exec('ALTER TABLE photos ADD COLUMN origin TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS photos_origin ON photos(event_id, origin) WHERE origin IS NOT NULL');
+}
+
+export const now = () => new Date().toISOString();
+export const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+export const randomToken = (bytes = 24) => crypto.randomBytes(bytes).toString('base64url');
+
+/* ---------- Typen und Standardwerte ---------- */
+export interface Theme { primary: string; accent: string; bg: string; text: string; font: 'elegant' | 'modern' | 'verspielt' }
+export interface Settings {
+  visibility: 'all' | 'own';   // Gäste sehen alle Bilder oder nur die eigenen
+  premoderate: boolean;        // Gäste-Bilder erst nach Freigabe sichtbar
+  guestDownload: boolean;      // Gäste dürfen Bilder in voller Größe laden
+  handSize: number;            // Bingo: sichtbare Aufgaben je Gast (3–5)
+  guestTasks: boolean;         // Gäste dürfen Aufgaben anlegen
+  leaderboard: boolean;        // Rangliste zeigen
+  maxEdge: number;             // längste Kante beim Speichern (px)
+  uploadUntil: string;         // ISO-Datum; leer = unbegrenzt
+  boxVisible: boolean;         // Fotobox-Bilder in der Galerie zeigen
+  boxGalleryUrl: string;       // Galerie der Fotobox (z. B. all-inkl), wird regelmäßig abgeglichen; leer = aus
+  slideshowSeconds: number;
+}
+export const DEFAULT_THEME: Theme = { primary: '#7a5c4f', accent: '#c9a27e', bg: '#fbf7f2', text: '#2e2723', font: 'elegant' };
+export const DEFAULT_SETTINGS: Settings = {
+  visibility: 'all', premoderate: false, guestDownload: true, handSize: 4, guestTasks: true, leaderboard: true,
+  maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7,
+};
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+export function cleanTheme(t: any, base: Theme = DEFAULT_THEME): Theme {
+  const out = { ...base };
+  for (const k of ['primary', 'accent', 'bg', 'text'] as const) if (typeof t?.[k] === 'string' && HEX.test(t[k])) out[k] = t[k];
+  if (['elegant', 'modern', 'verspielt'].includes(t?.font)) out.font = t.font;
+  return out;
+}
+export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settings {
+  const out = { ...base };
+  if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
+  for (const k of ['premoderate', 'guestDownload', 'guestTasks', 'leaderboard', 'boxVisible'] as const) if (typeof s?.[k] === 'boolean') out[k] = s[k];
+  if (typeof s?.boxGalleryUrl === 'string') {
+    const u = s.boxGalleryUrl.trim();
+    if (u === '' || boxGalleryAllowed(u)) out.boxGalleryUrl = u === '' ? '' : u.replace(/\/?(index\.php)?$/, '/');
+  }
+  if (Number.isInteger(s?.handSize)) out.handSize = Math.min(6, Math.max(1, s.handSize));
+  if (Number.isInteger(s?.maxEdge)) out.maxEdge = Math.min(8000, Math.max(1024, s.maxEdge));
+  if (Number.isInteger(s?.slideshowSeconds)) out.slideshowSeconds = Math.min(60, Math.max(3, s.slideshowSeconds));
+  if (typeof s?.uploadUntil === 'string' && (s.uploadUntil === '' || /^\d{4}-\d{2}-\d{2}$/.test(s.uploadUntil))) out.uploadUntil = s.uploadUntil;
+  return out;
+}
+
+/** Nur https und nur freigegebene Hosts (Schutz davor, dass der Server beliebige Adressen abruft). */
+export const BOX_GALLERY_HOSTS = (process.env.BOX_GALLERY_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+export function boxGalleryAllowed(u: string): boolean {
+  try { const x = new URL(u); return x.protocol === 'https:' && BOX_GALLERY_HOSTS.includes(x.hostname.toLowerCase()) && !x.username && !x.password && !x.port; }
+  catch { return false; }
+}
+
+export interface EventRow {
+  id: number; slug: string; title: string; subtitle: string; date: string; welcome: string; password: string;
+  theme: Theme; settings: Settings; cover: string | null; box_token: string; created_at: string; archived: number;
+}
+function toEvent(r: any): EventRow | null {
+  if (!r) return null;
+  let theme = {}, settings = {};
+  try { theme = JSON.parse(r.theme); } catch { /* Standard */ }
+  try { settings = JSON.parse(r.settings); } catch { /* Standard */ }
+  return { ...r, theme: cleanTheme(theme), settings: cleanSettings(settings) };
+}
+
+/* ---------- Feiern ---------- */
+export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/;
+export const RESERVED = new Set(['www', 'admin', 'api', 'mail', 'party', 'test', 'static']);
+export const eventBySlug = (slug: string) => toEvent(db.prepare('SELECT * FROM events WHERE slug = ?').get(slug));
+export const eventById = (id: number) => toEvent(db.prepare('SELECT * FROM events WHERE id = ?').get(id));
+export const listEvents = () => (db.prepare(`SELECT e.*,
+  (SELECT COUNT(*) FROM photos p WHERE p.event_id = e.id) AS photo_count,
+  (SELECT COUNT(*) FROM guests g WHERE g.event_id = e.id) AS guest_count
+  FROM events e ORDER BY e.archived, e.date DESC, e.id DESC`).all() as any[]).map((r) => ({ ...toEvent(r)!, photo_count: r.photo_count, guest_count: r.guest_count }));
+
+export function validateEventInput(b: any, partial: boolean): string | null {
+  if (!partial || b.slug !== undefined) {
+    if (typeof b.slug !== 'string' || !SLUG_RE.test(b.slug)) return 'Adresse: 3–48 Zeichen, nur a–z, 0–9 und Bindestrich (nicht am Anfang/Ende)';
+    if (RESERVED.has(b.slug)) return 'Diese Adresse ist reserviert';
+  }
+  if (!partial || b.title !== undefined) if (typeof b.title !== 'string' || !b.title.trim() || b.title.length > 120) return 'Titel fehlt oder ist zu lang';
+  if (!partial || b.password !== undefined) if (typeof b.password !== 'string' || b.password.trim().length < 4 || b.password.length > 64) return 'Passwort: 4–64 Zeichen';
+  for (const k of ['subtitle', 'date', 'welcome']) if (b[k] !== undefined && (typeof b[k] !== 'string' || b[k].length > 2000)) return `${k} ungültig`;
+  return null;
+}
+export function createEvent(b: any): EventRow | string {
+  const err = validateEventInput(b, false);
+  if (err) return err;
+  if (eventBySlug(b.slug)) return 'Diese Adresse ist schon vergeben';
+  const r = db.prepare(`INSERT INTO events (slug, title, subtitle, date, welcome, password, theme, settings, box_token, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    b.slug, b.title.trim(), String(b.subtitle ?? ''), String(b.date ?? ''), String(b.welcome ?? ''), b.password.trim(),
+    JSON.stringify(cleanTheme(b.theme)), JSON.stringify(cleanSettings(b.settings)), randomToken(24), now());
+  return eventById(Number(r.lastInsertRowid))!;
+}
+export function updateEvent(id: number, b: any): EventRow | string {
+  const ev = eventById(id);
+  if (!ev) return 'Feier nicht gefunden';
+  const err = validateEventInput(b, true);
+  if (err) return err;
+  if (b.slug !== undefined && b.slug !== ev.slug && eventBySlug(b.slug)) return 'Diese Adresse ist schon vergeben';
+  const next = {
+    slug: b.slug ?? ev.slug, title: (b.title ?? ev.title).trim(), subtitle: b.subtitle ?? ev.subtitle, date: b.date ?? ev.date,
+    welcome: b.welcome ?? ev.welcome, password: (b.password ?? ev.password).trim(),
+    theme: JSON.stringify(cleanTheme(b.theme ?? {}, ev.theme)), settings: JSON.stringify(cleanSettings(b.settings ?? {}, ev.settings)),
+    archived: typeof b.archived === 'boolean' ? Number(b.archived) : ev.archived,
+  };
+  db.prepare(`UPDATE events SET slug=?, title=?, subtitle=?, date=?, welcome=?, password=?, theme=?, settings=?, archived=? WHERE id=?`)
+    .run(next.slug, next.title, next.subtitle, next.date, next.welcome, next.password, next.theme, next.settings, next.archived, id);
+  // Neues Passwort: alle Gäste müssen sich neu anmelden
+  if (b.password !== undefined && b.password.trim() !== ev.password) db.prepare('UPDATE guests SET token_hash = ? || id WHERE event_id = ?').run('revoked:' + randomToken(8) + ':', id);
+  return eventById(id)!;
+}
+export const setCover = (id: number, file: string | null) => db.prepare('UPDATE events SET cover = ? WHERE id = ?').run(file, id);
+export const rotateBoxToken = (id: number) => db.prepare('UPDATE events SET box_token = ? WHERE id = ?').run(randomToken(24), id);
+export function deleteEvent(id: number): void {
+  db.prepare('DELETE FROM events WHERE id = ?').run(id);
+  fs.rmSync(path.join(DATA_DIR, 'events', String(id)), { recursive: true, force: true });
+}
+export const eventDir = (id: number) => path.join(DATA_DIR, 'events', String(id));
+
+/* ---------- Gäste ---------- */
+export interface Guest { id: number; event_id: number; name: string; blocked: number }
+export const NAME_MAX = 40;
+export function cleanName(n: unknown): string | null {
+  if (typeof n !== 'string') return null;
+  const s = n.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  return s.length >= 1 && s.length <= NAME_MAX ? s : null;
+}
+export function createGuest(eventId: number, name: string): { guest: Guest; token: string } {
+  const token = randomToken(32);
+  const r = db.prepare('INSERT INTO guests (event_id, name, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?)').run(eventId, name, sha256(token), now(), now());
+  return { guest: { id: Number(r.lastInsertRowid), event_id: eventId, name, blocked: 0 }, token };
+}
+const seen = new Map<number, number>();
+export function guestByToken(eventId: number, token: string | undefined): Guest | null {
+  if (!token) return null;
+  const g = db.prepare('SELECT id, event_id, name, blocked FROM guests WHERE token_hash = ? AND event_id = ?').get(sha256(token), eventId) as unknown as Guest | undefined;
+  if (!g || g.blocked) return null;
+  const t = Date.now();
+  if ((seen.get(g.id) ?? 0) < t - 60000) { seen.set(g.id, t); db.prepare('UPDATE guests SET last_seen = ? WHERE id = ?').run(now(), g.id); }
+  return g;
+}
+export const renameGuest = (id: number, name: string) => db.prepare('UPDATE guests SET name = ? WHERE id = ?').run(name, id);
+export const listGuests = (eventId: number) => db.prepare(`SELECT g.id, g.name, g.created_at, g.last_seen, g.blocked,
+  (SELECT COUNT(*) FROM photos p WHERE p.guest_id = g.id) AS photos
+  FROM guests g WHERE g.event_id = ? ORDER BY g.last_seen DESC`).all(eventId);
+export const setGuestBlocked = (eventId: number, id: number, blocked: boolean) =>
+  db.prepare('UPDATE guests SET blocked = ? WHERE id = ? AND event_id = ?').run(Number(blocked), id, eventId);
+
+/* ---------- Aufgaben-Bibliothek (Pools) ---------- */
+export function seedLibrary(): void {
+  const n = (db.prepare('SELECT COUNT(*) AS n FROM pools').get() as any).n;
+  if (n > 0) return;
+  const insPool = db.prepare('INSERT INTO pools (name, description) VALUES (?, ?)');
+  const insTask = db.prepare('INSERT INTO library (pool_id, text, points, once) VALUES (?, ?, ?, ?)');
+  db.exec('BEGIN');
+  try {
+    for (const p of SEED_POOLS) {
+      const id = Number(insPool.run(p.name, p.description).lastInsertRowid);
+      for (const t of p.tasks) insTask.run(id, t.text, t.points ?? 1, t.once ? 1 : 0);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+export const listPools = () => (db.prepare('SELECT * FROM pools ORDER BY name').all() as any[]).map((p) => ({
+  ...p, tasks: db.prepare('SELECT id, text, points, once FROM library WHERE pool_id = ? ORDER BY id').all(p.id),
+}));
+export const TASK_MAX = 200;
+export function cleanTaskText(t: unknown): string | null {
+  if (typeof t !== 'string') return null;
+  const s = t.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.length >= 3 && s.length <= TASK_MAX ? s : null;
+}
+const clampPoints = (p: unknown) => (Number.isInteger(p) ? Math.min(10, Math.max(1, p as number)) : 1);
+export function createPool(name: unknown, description: unknown): any {
+  const n = typeof name === 'string' ? name.trim() : '';
+  if (!n || n.length > 60) return 'Name fehlt oder ist zu lang';
+  if (db.prepare('SELECT 1 FROM pools WHERE name = ?').get(n)) return 'Pool gibt es schon';
+  const r = db.prepare('INSERT INTO pools (name, description) VALUES (?, ?)').run(n, String(description ?? '').slice(0, 300));
+  return { id: Number(r.lastInsertRowid) };
+}
+export const deletePool = (id: number) => db.prepare('DELETE FROM pools WHERE id = ?').run(id);
+export function addLibraryTask(poolId: number, b: any): any {
+  const text = cleanTaskText(b.text);
+  if (!text) return 'Aufgabe: 3–200 Zeichen';
+  if (!db.prepare('SELECT 1 FROM pools WHERE id = ?').get(poolId)) return 'Pool nicht gefunden';
+  const r = db.prepare('INSERT INTO library (pool_id, text, points, once) VALUES (?, ?, ?, ?)').run(poolId, text, clampPoints(b.points), b.once ? 1 : 0);
+  return { id: Number(r.lastInsertRowid) };
+}
+export function updateLibraryTask(id: number, b: any): string | null {
+  const t = db.prepare('SELECT * FROM library WHERE id = ?').get(id) as any;
+  if (!t) return 'Aufgabe nicht gefunden';
+  const text = b.text !== undefined ? cleanTaskText(b.text) : t.text;
+  if (!text) return 'Aufgabe: 3–200 Zeichen';
+  db.prepare('UPDATE library SET text=?, points=?, once=? WHERE id=?').run(text, b.points !== undefined ? clampPoints(b.points) : t.points, b.once !== undefined ? (b.once ? 1 : 0) : t.once, id);
+  return null;
+}
+export const deleteLibraryTask = (id: number) => db.prepare('DELETE FROM library WHERE id = ?').run(id);
+
+/** Übernimmt einen Pool in die Feier (Kopie; Texte, die es dort schon gibt, werden übersprungen). */
+export function importPool(eventId: number, poolId: number): number {
+  const existing = new Set((db.prepare('SELECT text FROM tasks WHERE event_id = ?').all(eventId) as any[]).map((r) => r.text.toLowerCase()));
+  const pool = db.prepare('SELECT name FROM pools WHERE id = ?').get(poolId) as any;
+  if (!pool) return 0;
+  const ins = db.prepare('INSERT INTO tasks (event_id, text, points, once, source, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+  let n = 0;
+  for (const t of db.prepare('SELECT * FROM library WHERE pool_id = ?').all(poolId) as any[]) {
+    if (existing.has(t.text.toLowerCase())) continue;
+    ins.run(eventId, t.text, t.points, t.once, pool.name, now()); n++;
+  }
+  return n;
+}

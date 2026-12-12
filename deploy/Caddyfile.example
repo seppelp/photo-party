@@ -1,0 +1,34 @@
+# Photo Party behind Caddy – example / Beispiel
+# DNS: A records for party.example.com and *.party.example.com -> your server
+# DNS: A-Einträge für party.example.com und *.party.example.com -> dein Server
+
+# 1) In the global options block / im globalen Block:
+{
+	on_demand_tls {
+		ask http://party:8097/caddy-ask
+	}
+}
+
+# 2) Site block / Site-Block
+#    Certificates per party subdomain are fetched on first visit; the app only approves
+#    names of existing, active parties. Do not use "encode" here: it would buffer the
+#    live updates (text/event-stream).
+party.example.com, *.party.example.com {
+	tls {
+		on_demand
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	request_body {
+		max_size 60MB
+	}
+	reverse_proxy party:8097 {
+		flush_interval -1
+		transport http {
+			read_timeout 900s
+			write_timeout 900s
+		}
+	}
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Diashow</title>
+  <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/diashow.css">
+</head>
+<body class="show">
+  <div class="stage">
+    <img class="layer a" alt="">
+    <img class="layer b" alt="">
+    <div class="caption" hidden>
+      <span class="cap-new" hidden>Neu!</span>
+      <div class="cap-guest"></div>
+      <div class="cap-task"></div>
+    </div>
+    <div class="waiting" id="waiting">
+      <h1 class="ev-title"></h1>
+      <p>Noch keine Fotos – scannt den QR-Code und legt los! 📸</p>
+    </div>
+  </div>
+  <aside class="side" id="side">
+    <h2 class="ev-title"></h2>
+    <p class="ev-sub"></p>
+    <div class="qr-box"><div class="qr" id="qr"></div></div>
+    <p class="join"><b id="host"></b><br><span id="pw-line">Passwort: <b id="pw"></b></span></p>
+    <div id="board-box">
+      <h3>🏆 Foto-Bingo</h3>
+      <ol id="board" class="board"></ol>
+    </div>
+    <p class="count" id="count"></p>
+  </aside>
+  <div class="help" id="help">Leertaste: Pause · ← →: blättern · S: Seitenleiste · P: Passwort · F/Klick: Vollbild</div>
+  <script src="/diashow.js" type="module"></script>
+</body>
+</html>

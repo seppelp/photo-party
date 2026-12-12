@@ -1,0 +1,28 @@
+# Photo Party – Docker Compose
+# Settings come from deploy/.env (copy .env.example). Caddy (or another reverse proxy) must be in the
+# network PROXY_NETWORK and route BASE_DOMAIN and *.BASE_DOMAIN to party:8097.
+# Einstellungen stehen in deploy/.env (Vorlage: .env.example).
+name: photo-party
+services:
+  party:
+    build: ..
+    image: photo-party:local
+    container_name: party
+    restart: unless-stopped
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:?BASE_DOMAIN fehlt / missing}
+      PUBLIC_HTTPS: "1"
+      COOKIE_SECURE: "1"
+      TZ: ${TZ:-Europe/Berlin}
+      PROCESS_SLOTS: ${PROCESS_SLOTS:-3}
+      BOX_GALLERY_HOSTS: ${BOX_GALLERY_HOSTS:-}
+      BOX_SYNC_SECONDS: ${BOX_SYNC_SECONDS:-60}
+    volumes:
+      - ${DATA_PATH:-./data}:/data
+    networks: [proxy]
+    mem_limit: ${MEM_LIMIT:-1g}
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

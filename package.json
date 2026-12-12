@@ -1,0 +1,28 @@
+{
+  "name": "photo-party",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "author": "Sebastian Prinz (https://github.com/seppelp)",
+  "repository": "github:seppelp/photo-party",
+  "funding": "https://paypal.me/sprinz",
+  "type": "module",
+  "description": "Photo Party: Gäste teilen Bilder per Passwort-Seite, Foto-Bingo mit Aufgaben, Live-Diashow, Rangliste. Eine Subdomain pro Feier.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "DATA_DIR=./data BASE_DOMAIN=party.localhost PORT=8097 node --watch src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

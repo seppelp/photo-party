@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Photo Party · Verwaltung</title>
+  <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body class="font-modern">
+  <div class="layout">
+    <aside class="sidebar">
+      <h1>🎉 Photo Party</h1>
+      <button class="btn primary block" id="new-btn">＋ Neue Feier</button>
+      <div class="ev-list" id="ev-list"></div>
+      <div class="side-foot">
+        <button class="btn ghost block" id="lib-btn">📚 Aufgaben-Bibliothek</button>
+        <span class="muted">Angemeldet als <b id="me"></b></span>
+        <button class="btn ghost small" id="logout">Abmelden</button>
+      </div>
+    </aside>
+    <main class="main" id="main">
+      <div class="empty-main"><h2>Willkommen!</h2><p>Wähle links eine Feier oder lege eine neue an.</p></div>
+    </main>
+  </div>
+
+  <dialog id="new-dlg" class="sheet">
+    <h3>Neue Feier</h3>
+    <form id="new-form">
+      <label>Titel <input name="title" required maxlength="120" placeholder="Lisa &amp; Tim"></label>
+      <label>Adresse <input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,46}[a-z0-9]" placeholder="lisa-tim-hochzeit">
+        <small class="muted" id="slug-prev"></small></label>
+      <label>Passwort für Gäste <input name="password" required minlength="4" maxlength="64"></label>
+      <label>Datum <input name="date" placeholder="20.12.2026"></label>
+      <div id="new-pools"></div>
+      <p class="form-error" id="new-err"></p>
+      <div class="row gap end">
+        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+        <button class="btn primary" type="submit">Anlegen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/admin.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Anmelden · Photo Party</title>
+  <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body class="font-modern login-page">
+  <form class="card login-box" id="f">
+    <h1>🎉 Photo Party</h1>
+    <p class="muted">Verwaltung</p>
+    <label>Benutzer <input name="user" autocomplete="username" required autofocus></label>
+    <label>Passwort <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary block" type="submit">Anmelden</button>
+    <p class="form-error" id="e"></p>
+  </form>
+  <script src="/login.js" type="module"></script>
+</body>
+</html>
