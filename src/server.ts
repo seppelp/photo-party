@@ -7,6 +7,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+import { cleanQr3dOptions, layoutQr3d, qr3mf, qr3dPreviewSvg } from './qr3d.ts';
 import {
   db, now, seedLibrary, upgradeRecords, taskKind, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
   boxGalleryAllowed, BOX_GALLERY_HOSTS, createGuest, guestByToken, renameGuest, cleanName, listGuests, setGuestBlocked, listPools, createPool, deletePool,
@@ -475,6 +476,16 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     const target = eventUrl(req, ev.slug) + (url.searchParams.get('pw') === '1' ? `?k=${encodeURIComponent(ev.password)}` : '');
     const svg = await QRCode.toString(target, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: url.searchParams.get('color') === '1' ? ev.theme.text : '#000000', light: '#ffffff00' } });
     return respond(req, res, 200, { 'Content-Type': MIME['.svg'], 'Cache-Control': 'no-store' }, svg);
+  }
+  if ((sub === '/qr3d.json' || sub === '/qr3d.3mf') && method === 'GET') {
+    // 3D-druckbarer QR-Code (mit Passwort, wie auf den Tischkarten)
+    const L = layoutQr3d(`${eventUrl(req, ev.slug)}?k=${encodeURIComponent(ev.password)}`, cleanQr3dOptions(url.searchParams, ev.title));
+    if (sub === '/qr3d.json') return json(req, res, 200, {
+      svg: qr3dPreviewSvg(L), width: +L.width.toFixed(1), height: +L.height.toFixed(1), module: +L.module.toFixed(2), modules: L.modules,
+      total: +(L.baseHeight + L.codeHeight).toFixed(2), changeAt: L.changeAt, layerNo: L.layerNo, labelPixel: L.labelPixel && +L.labelPixel.toFixed(2),
+      label: L.opts.label, warnings: L.warnings,
+    });
+    return respond(req, res, 200, { 'Content-Type': 'model/3mf', 'Content-Disposition': `attachment; filename="${ev.slug}-qr.3mf"`, 'Cache-Control': 'no-store' }, qr3mf(L, ev.title));
   }
   if (sub === '/photos' && method === 'GET') {
     const list = adminPhotos(ev.id, url.searchParams.get('filter') ?? 'all', Number(url.searchParams.get('before')) || 0, Number(url.searchParams.get('limit')) || 120);

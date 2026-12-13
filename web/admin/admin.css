@@ -282,3 +282,11 @@ body.login-page::before { content: ""; position: fixed; inset: 0; z-index: -1; o
 .login-box > p.muted { text-align: center; font-size: 14px; margin: 0 0 24px; }
 .login-box .btn.primary { margin-top: 4px; min-height: 40px; }
 .login-foot { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 20px; font-size: 12px; color: var(--text-muted); }
+
+/* QR für den 3D-Druck */
+dialog.qr3d-dlg { width: min(520px, calc(100vw - 32px)); }
+.qr3d-prev { display: grid; place-items: center; padding: var(--sp-4); border-radius: var(--r-lg); background: var(--surface-2, var(--bg-subtle)); min-height: 200px; }
+.qr3d-prev svg { width: min(100%, 260px); height: auto; max-height: 300px; filter: drop-shadow(0 6px 14px rgb(0 0 0 / .18)); }
+.qr3d-info { margin: var(--sp-3) 0 var(--sp-4); font-size: var(--fs-14); line-height: 1.5; }
+#qr3d-warn:empty { display: none; }
+.qr3d-dlg .form-grid { grid-template-columns: 1fr 1fr; }

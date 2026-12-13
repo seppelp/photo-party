@@ -143,6 +143,7 @@ async function renderOverview() {
           <a class="btn" href="/karten.html?id=${ev.id}" target="_blank">${icon('printer')}Tischkarten (A6)</a>
           <a class="btn" href="/karten.html?id=${ev.id}&format=poster" target="_blank">${icon('printer')}Aushang (A4)</a>
           <a class="btn" href="/api/admin/events/${ev.id}/qr.svg?pw=1" download="${ev.slug}-qr.svg">${icon('download')}QR als SVG</a>
+          <button class="btn" type="button" id="qr3d-btn">${icon('download')}QR für 3D-Druck</button>
         </div>
       </div>
       <div class="card">
@@ -549,3 +550,36 @@ document.addEventListener('change', (e) => {
 });
 
 init();
+
+/* ---------- QR-Code für den 3D-Druck (3MF) ---------- */
+let qr3dEv = null, qr3dTimer = 0, qr3dSeq = 0;
+function qr3dQuery() {
+  const f = $('#qr3d-form');
+  return new URLSearchParams({ size: f.size.value, layer: f.layer.value, baseLayers: f.baseLayers.value, codeLayers: f.codeLayers.value, label: f.label.value }).toString();
+}
+async function qr3dRefresh() {
+  if (!qr3dEv) return;
+  const q = qr3dQuery(), seq = ++qr3dSeq;
+  $('#qr3d-dl').href = `/api/admin/events/${qr3dEv.id}/qr3d.3mf?${q}`;
+  $('#qr3d-dl').setAttribute('download', `${qr3dEv.slug}-qr.3mf`);
+  try {
+    const d = await api(`/api/admin/events/${qr3dEv.id}/qr3d.json?${q}`);
+    if (seq !== qr3dSeq) return;
+    $('#qr3d-prev').innerHTML = d.svg;
+    const mm = (x) => String(x).replace('.', ',');
+    $('#qr3d-info').innerHTML = `<b>${mm(d.width)} × ${mm(d.height)} × ${mm(d.total)} mm</b> · Modul ${mm(d.module)} mm (${d.modules}×${d.modules})${d.labelPixel ? ` · Schrift-Pixel ${mm(d.labelPixel)} mm` : ''}<br>`
+      + `Farbwechsel ab <b>${mm(d.changeAt)} mm</b> (Schicht ${d.layerNo}) – nur einmal.`;
+    $('#qr3d-warn').textContent = d.warnings.join(' ');
+  } catch (e) { $('#qr3d-warn').textContent = e.message; }
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#qr3d-btn') || !S.current) return;
+  qr3dEv = S.current;
+  const f = $('#qr3d-form');
+  f.label.value = qr3dEv.title;
+  $('#qr3d-prev').innerHTML = '';
+  $('#qr3d-dlg').showModal();
+  qr3dRefresh();
+});
+$('#qr3d-form').addEventListener('input', () => { clearTimeout(qr3dTimer); qr3dTimer = setTimeout(qr3dRefresh, 250); });
+$('#qr3d-form').addEventListener('submit', (e) => e.preventDefault());

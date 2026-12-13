@@ -9,6 +9,7 @@
 **Für Gäste**
 - Pro Feier eine leicht eintippbare Subdomain (`lisa-tim.party.example.com`) mit Passwort; der QR-Code auf den Tischkarten enthält es schon – scannen, Namen eingeben, fertig
 - **Foto-Bingo:** Jeder Gast sieht 3–5 Aufgaben (einstellbar). Mit einem Foto erledigen, Punkte sammeln, sofort kommt eine neue. Einzelne Aufgaben tauschen oder alle neu mischen. Aufgaben mit *nur einmal* verschwinden für alle, sobald jemand sie erledigt hat; spätere Fotos dazu werden noch angenommen, Punkte gibt es aber nur für das erste. Gäste können eigene Aufgaben anlegen. **Rekord-Aufgaben** (ältester Gast, längste Ehe, weiteste Anreise …): Gäste geben einen Wert an, der beste Wert hält den Rekord und die Punkte – überbieten ist jederzeit erlaubt. Rangliste mit Siegerpodest. Je Feier einstellbar, ob Gäste auf dem Bingo oder auf „Fotos teilen“ starten.
+- **QR-Code für den 3D-Druck:** 3MF mit Platte und erhabenem Code (plus Beschriftung) als zwei Teile – Code nur 2 Schichten hoch, also genau ein Farbwechsel; die Verwaltung zeigt Vorschau, Maße und die Höhe für den Wechsel.
 - **Massen-Upload:** Hunderte Fotos auf einmal auswählen. Warteschlange mit Fortschritt, 2 parallel, automatische Wiederholung bei Funkloch, Duplikaterkennung (SHA-256), Bildschirm bleibt an. Bingo-Fotos werden im Browser zwischengespeichert (IndexedDB) und überleben ein Neuladen.
 - Fotos werden im Browser verkleinert (Standard 3000 px, ca. 1–2 MB). Der Server entfernt **alle Metadaten inkl. GPS** und erzeugt Vorschaugrößen.
 - Optionaler **Kommentar** je Foto (nachträglich änderbar)
