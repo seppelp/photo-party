@@ -17,6 +17,8 @@ const WORDS = ['sonnenblume', 'glueckspilz', 'tanzflaeche', 'sternschnuppe', 'ko
 const slugify = (s) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
   .replace(/&/g, '-').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 const fmtBytes = (b) => b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+/** Auswahl der Punkte, die eine erledigte Bingo-Aufgabe in der Rangliste bringt. */
+const ptsOptions = (sel = 1, list = [1, 2, 3, 4, 5, 10]) => list.map((p) => `<option value="${p}" ${p === sel ? 'selected' : ''}>${p} ${p === 1 ? 'Punkt' : 'Punkte'}</option>`).join('');
 
 /* ================================================================ Start */
 async function init() {
@@ -320,21 +322,21 @@ async function renderTasks() {
   S.pools = pools;
   const active = tasks.filter((t) => !t.hidden).length;
   $('#tab').innerHTML = `
-    <p class="muted">${active} aktive Aufgaben. Gäste sehen davon je ${ev.settings.handSize} gleichzeitig. „Nur einmal“: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie für alle.</p>
+    <p class="muted">${active} aktive Aufgaben. Gäste sehen davon je ${ev.settings.handSize} gleichzeitig. <b>Punkte</b>: so viel zählt die Aufgabe in der Rangliste, wenn ein Gast sie mit einem Foto erledigt (schwierige Aufgaben ruhig höher bewerten). <b>Nur einmal</b>: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie für alle.</p>
     <div class="add-row">
       <select id="pool-sel">${pools.map((p) => `<option value="${p.id}">${esc(p.name)} (${p.tasks.length})</option>`).join('')}</select>
       <button class="btn" id="import">Pool übernehmen</button>
     </div>
     <form class="add-row" id="add-task">
       <input type="text" name="text" placeholder="Neue Aufgabe, z. B. „Ein Foto mit dem Trauzeugen“" maxlength="200" required>
-      <select name="points">${[1, 2, 3, 5].map((p) => `<option>${p}</option>`).join('')}</select>
+      <select name="points" title="Punkte für die Rangliste">${ptsOptions(1, [1, 2, 3, 5])}</select>
       <label class="check" style="margin:0"><input type="checkbox" name="once"> nur einmal</label>
       <button class="btn primary">Hinzufügen</button>
     </form>
     <table><thead><tr><th>Aufgabe</th><th>Punkte</th><th>Nur einmal</th><th>Aktiv</th><th>Erledigt</th><th>Herkunft</th><th></th></tr></thead>
     <tbody>${tasks.map((t) => `<tr data-id="${t.id}" class="${t.hidden ? 'hidden-row' : ''}">
       <td><span class="txt">${esc(t.text)}</span></td>
-      <td><select class="pts">${[1, 2, 3, 4, 5, 10].map((p) => `<option ${p === t.points ? 'selected' : ''}>${p}</option>`).join('')}</select></td>
+      <td><select class="pts" title="Punkte für die Rangliste">${ptsOptions(t.points)}</select></td>
       <td><input type="checkbox" class="once" ${t.once ? 'checked' : ''}></td>
       <td><input type="checkbox" class="act" ${t.hidden ? '' : 'checked'}></td>
       <td>${t.done}×</td>
@@ -443,10 +445,10 @@ async function openLibrary() {
       <div class="pool-head"><h3>${esc(p.name)} <small class="muted">${p.tasks.length} Aufgaben</small></h3><button class="btn small ghost del-pool">Pool löschen</button></div>
       <p class="small muted">${esc(p.description)}</p>
       <table><tbody>${p.tasks.map((t) => `<tr data-id="${t.id}"><td><span class="txt">${esc(t.text)}</span></td>
-        <td style="width:90px"><select class="pts">${[1, 2, 3, 4, 5, 10].map((x) => `<option ${x === t.points ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+        <td style="width:120px"><select class="pts" title="Punkte für die Rangliste">${ptsOptions(t.points)}</select></td>
         <td style="width:120px"><label class="check" style="margin:0"><input type="checkbox" class="once" ${t.once ? 'checked' : ''}> nur einmal</label></td>
         <td style="width:50px"><button class="btn small ghost del">🗑</button></td></tr>`).join('')}</tbody></table>
-      <form class="add-row add-lib"><input type="text" name="text" placeholder="Aufgabe hinzufügen" maxlength="200" required><select name="points"><option>1</option><option>2</option><option>3</option><option>5</option></select>
+      <form class="add-row add-lib"><input type="text" name="text" placeholder="Aufgabe hinzufügen" maxlength="200" required><select name="points" title="Punkte für die Rangliste">${ptsOptions(1, [1, 2, 3, 5])}</select>
         <label class="check" style="margin:0"><input type="checkbox" name="once"> nur einmal</label><button class="btn">＋</button></form>
     </div>`).join('')}`;
   $('#new-pool').addEventListener('submit', async (e) => { e.preventDefault(); try { await api('/api/admin/pools', { method: 'POST', json: { name: e.target.name.value } }); openLibrary(); } catch (er) { toast(er.message); } });

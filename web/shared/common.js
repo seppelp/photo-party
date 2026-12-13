@@ -48,9 +48,20 @@ export function toast(msg, ms = 3200) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-/** Schließt Dialoge über [data-close] und Klick auf den Hintergrund. */
+/** Schließt Dialoge über [data-close] und über einen echten Klick auf den Hintergrund.
+ *  Wer im Dialog die Maus drückt (z. B. Text markiert) und erst daneben loslässt, schließt ihn NICHT. */
 export function wireDialogs() {
   for (const d of document.querySelectorAll('dialog')) {
-    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+    const outside = (e) => {
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOutside = false;
+    d.addEventListener('pointerdown', (e) => { downOutside = e.target === d && outside(e); });
+    d.addEventListener('click', (e) => {
+      if (e.target.closest('[data-close]')) { d.close(); return; }
+      if (downOutside && e.target === d && outside(e)) d.close();
+      downOutside = false;
+    });
   }
 }
