@@ -1,0 +1,41 @@
+test/core.test.ts
+  s_6f40dab031c5e4::t_2851cac8a0f02a 16
+  s_6f40dab031c5e4::t_55fafbd174c26b 60,62-67,69-75
+src/bingo.ts
+  s_6f40dab031c5e4::t_6a0f1890111aed 2-3,65-68,71-72,74,76-77,92-94,97,103-104
+  s_6f40dab031c5e4::t_7ef026e1b25468 73,75
+README.de.md
+  s_6f40dab031c5e4::t_524436cfde5595 11
+src/db.ts
+  s_6f40dab031c5e4::t_17f25742040d96 145,150,163
+README.md
+  s_6f40dab031c5e4::t_524436cfde5595 13
+web/guest/app.js
+  s_6f40dab031c5e4::t_17f25742040d96 76-77,79
+web/guest/index.html
+  s_6f40dab031c5e4::t_17f25742040d96 68-71
+web/guest/style.css
+  s_6f40dab031c5e4::t_36b35f15928620 94
+src/server.ts
+  s_6f40dab031c5e4::t_7ef026e1b25468 296
+  s_6f40dab031c5e4::t_17f25742040d96 141
+web/admin/admin.js
+  s_6f40dab031c5e4::t_55fafbd174c26b 376
+  s_6f40dab031c5e4::t_17f25742040d96 300-303,358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "79b8d548c9ae3fcd9be3a87fd48110a2990dc39a",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
