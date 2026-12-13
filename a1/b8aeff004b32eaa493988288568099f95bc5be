@@ -1,0 +1,32 @@
+test/core.test.ts
+  s_6f40dab031c5e4::t_d33b79be5ab8f5 124,126-152,154-159,161-164,166
+  s_6f40dab031c5e4::t_334bbc7ddcfe86 165
+README.de.md
+  s_6f40dab031c5e4::t_96550f001a9105 12
+src/qr3d.ts
+  s_6f40dab031c5e4::t_bdfc94856eb23c 1-7,11,13,16-17,22,32,64-65,68-69,80-99,102-104,106,110-119,121,124,129,132-138,143-145,148,151,154-183,186-188,192-214,226-229,239,255,258-265,267
+README.md
+  s_6f40dab031c5e4::t_96550f001a9105 14
+src/server.ts
+  s_6f40dab031c5e4::t_dda78128d54ea3 10,485-486
+web/admin/admin.js
+  s_6f40dab031c5e4::t_8551fca0220da6 558,571-577
+web/admin/index.html
+  s_6f40dab031c5e4::t_59c203f395a813 55-57,62,65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1b8aeff004b32eaa493988288568099f95bc5be",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
