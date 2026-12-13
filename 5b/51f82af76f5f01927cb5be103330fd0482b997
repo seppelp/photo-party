@@ -1,0 +1,21 @@
+web/shared/common.js
+  s_6f40dab031c5e4::t_e552701a071fa1 51-52,55-65
+web/admin/admin.js
+  s_6f40dab031c5e4::t_e552701a071fa1 20-21,325,332,339,448,451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b51f82af76f5f01927cb5be103330fd0482b997",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
