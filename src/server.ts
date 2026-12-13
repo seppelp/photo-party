@@ -8,14 +8,14 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import {
-  db, now, seedLibrary, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
+  db, now, seedLibrary, upgradeRecords, taskKind, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
   boxGalleryAllowed, BOX_GALLERY_HOSTS, createGuest, guestByToken, renameGuest, cleanName, listGuests, setGuestBlocked, listPools, createPool, deletePool,
   addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest,
 } from './db.ts';
-import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats } from './bingo.ts';
+import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest } from './bingo.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
-  fileFor, renderImage, MAX_UPLOAD, SIZES, kindCounts, type Size, type Kind,
+  fileFor, renderImage, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind,
 } from './photos.ts';
 import {
   verifyAdmin, createAdminSession, adminBySession, endAdminSession, blocked, failed, succeeded,
@@ -33,6 +33,7 @@ const GUEST_COOKIE = 'pf_g';
 const ADMIN_COOKIE = 'pf_a';
 
 seedLibrary();
+upgradeRecords();
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -142,7 +143,10 @@ function guestSettings(ev: EventRow) {
 const photoView = (p: any, g: Guest | null) => ({
   id: p.id, file: p.file, w: p.width, h: p.height, source: p.source, guest: p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast',
   task: p.task ?? null, points: p.points ?? null, at: p.taken_at || p.created_at, mine: !!g && p.guest_id === g.id, pending: !p.approved,
+  comment: p.comment ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
 });
+/** Zahl wie „94“ oder „2,5“ samt Einheit. */
+const fmtValue = (v: number, unit: string) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
 const adminPhotoView = (p: any) => ({ ...photoView(p, null), hidden: !!p.hidden, approved: !!p.approved, guest_id: p.guest_id, created_at: p.created_at });
 
 /* ================================================================ Gäste */
@@ -183,7 +187,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       return json(req, res, 200, { guest: { id: g.id, name } });
     }
     if (pathname === '/api/logout' && method === 'POST') return json(req, res, 200, { ok: true }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, '', 0) });
-    if (pathname === '/api/hand' && method === 'GET') return json(req, res, 200, { hand: hand(ev, g), stats: guestStats(ev, g) });
+    if (pathname === '/api/hand' && method === 'GET') return json(req, res, 200, { hand: hand(ev, g), records: records(ev, g), stats: guestStats(ev, g) });
     if (pathname === '/api/hand/reroll' && method === 'POST') return json(req, res, 200, { hand: reroll(ev, g) });
     if (pathname === '/api/hand/swap' && method === 'POST') {
       const b = await readJson(req).catch(() => null);
@@ -205,6 +209,17 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       return json(req, res, 200, { photos: list.map((p) => photoView(p, g)), counts: before ? undefined : kindCounts(ev, g) });
     }
     const pm = /^\/api\/photos\/(\d+)$/.exec(pathname);
+    if (pm && method === 'PATCH') {
+      // Gast ändert den Kommentar zu seinem eigenen Foto
+      const p = photoById(ev.id, Number(pm[1]));
+      if (!p || p.guest_id !== g.id) return err(req, res, 404, 'Nicht gefunden');
+      const b = await readJson(req).catch(() => null);
+      if (!b || typeof b.comment !== 'string') return err(req, res, 400, 'Ungültige Eingabe');
+      db.prepare('UPDATE photos SET comment = ? WHERE id = ?').run(cleanComment(b.comment), p.id);
+      const np = photoById(ev.id, p.id);
+      if (np.approved) broadcast(ev.id, 'updated', photoView(np, null));
+      return json(req, res, 200, { photo: photoView(np, g) });
+    }
     if (pm && method === 'DELETE') {
       const p = photoById(ev.id, Number(pm[1]));
       if (!p || p.guest_id !== g.id) return err(req, res, 404, 'Nicht gefunden');
@@ -265,14 +280,24 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
   const hash = /^[0-9a-f]{64}$/.test(String(req.headers['x-hash'] ?? '')) ? String(req.headers['x-hash']) : null;
   const takenRaw = String(req.headers['x-taken'] ?? '');
   const taken = /^\d{12,14}$/.test(takenRaw) ? new Date(Number(takenRaw)).toISOString() : null;
+  let comment: string | null = null;
+  try { comment = cleanComment(decodeURIComponent(String(req.headers['x-comment'] ?? ''))); } catch { /* ungültig kodiert: ohne Kommentar */ }
+  const rawValue = String(req.headers['x-value'] ?? '').replace(',', '.').trim();
+  const value = rawValue !== '' && Number.isFinite(Number(rawValue)) && Math.abs(Number(rawValue)) < 1e7 ? Number(rawValue) : null;
   let taskId: number | null = null; let notice: string | null = null;
+  let rec: { dir: string; unit: string; before: any } | null = null;
   const t = Number(req.headers['x-task'] ?? 0);
   if (g && t) {
     const r = checkTaskForUpload(ev, g, t);
-    if (typeof r === 'string') notice = r; else taskId = r.id;
+    if (typeof r === 'string') notice = r;
+    else {
+      if (r.record && value === null) return err(req, res, 400, 'Bitte gib für diesen Rekord einen Wert an (z. B. das Alter)');
+      taskId = r.id;
+      if (r.record) rec = { dir: r.record, unit: r.unit, before: recordBest(r.id, r.record) };
+    }
   }
   let saved;
-  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken }); }
+  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null }); }
   catch (e) { console.error('Bild nicht lesbar:', (e as Error).message); return err(req, res, 422, 'Dieses Bild konnte nicht gelesen werden'); }
   if (saved.duplicate) {
     // Dasselbe Bild nochmal, jetzt aber für eine Aufgabe: Aufgabe nachtragen, wenn das Bild noch keine hat
@@ -283,9 +308,18 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     return json(req, res, 200, { id: saved.id, duplicate: true, notice });
   }
   const p = photoById(ev.id, saved.id);
+  let record: { beaten: boolean; value: number; unit: string; holder: string | null } | null = null;
+  if (rec && taskId) {
+    const best = recordBest(taskId, rec.dir);
+    const beaten = !!best && best.id === saved.id;
+    record = { beaten, value: best?.value ?? value!, unit: rec.unit, holder: best?.guest ?? null };
+    if (!p.approved) notice = 'Danke! Dein Rekord zählt, sobald das Foto freigegeben ist.';
+    else if (beaten) notice = rec.before ? `🏆 Neuer Rekord: ${fmtValue(value!, rec.unit)}! Du hast ${rec.before.guest} überholt.` : `🏆 Erster Rekord: ${fmtValue(value!, rec.unit)}!`;
+    else notice = `Der Rekord liegt bei ${fmtValue(best.value, rec.unit)} (${best.guest}) – leider nicht übertroffen. Dein Foto ist trotzdem in der Galerie.`;
+  }
   if (p.approved) broadcast(ev.id, 'photo', photoView(p, null));
   if (taskId) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
-  return json(req, res, 201, { id: saved.id, duplicate: false, notice, pending: !p.approved, photo: photoView(p, g) });
+  return json(req, res, 201, { id: saved.id, duplicate: false, notice, record, pending: !p.approved, photo: photoView(p, g) });
 }
 
 /* ================================================================ Verwaltung */
@@ -450,7 +484,7 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     const b = await readJson(req).catch(() => ({}));
     if (!setPhotoFlags(ev.id, Number(pm[1]), b)) return err(req, res, 404, 'Nicht gefunden');
     const p = photoById(ev.id, Number(pm[1]));
-    if (p.hidden || !p.approved) broadcast(ev.id, 'removed', { id: p.id }); else broadcast(ev.id, 'photo', photoView(p, null));
+    if (p.hidden || !p.approved) broadcast(ev.id, 'removed', { id: p.id }); else { broadcast(ev.id, 'photo', photoView(p, null)); broadcast(ev.id, 'updated', photoView(p, null)); }
     broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks');
     return json(req, res, 200, adminPhotoView(p));
   }
@@ -469,8 +503,9 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     const b = await readJson(req).catch(() => ({}));
     const text = cleanTaskText(b.text);
     if (!text) return err(req, res, 400, 'Aufgabe: 3–200 Zeichen');
-    const r = db.prepare('INSERT INTO tasks (event_id, text, points, once, source, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(ev.id, text, Math.min(10, Math.max(1, Number(b.points) || 1)), b.once ? 1 : 0, 'Verwaltung', now());
+    const k = taskKind(b);
+    const r = db.prepare('INSERT INTO tasks (event_id, text, points, once, record, unit, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(ev.id, text, Math.min(10, Math.max(1, Number(b.points) || 1)), k.once, k.record, k.unit, 'Verwaltung', now());
     broadcast(ev.id, 'tasks');
     return json(req, res, 201, { id: Number(r.lastInsertRowid) });
   }
@@ -487,9 +522,10 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     const b = await readJson(req).catch(() => ({}));
     const text = b.text !== undefined ? cleanTaskText(b.text) : t.text;
     if (!text) return err(req, res, 400, 'Aufgabe: 3–200 Zeichen');
-    db.prepare('UPDATE tasks SET text = ?, points = ?, once = ?, hidden = ? WHERE id = ?').run(
+    const k = taskKind(b, t);
+    db.prepare('UPDATE tasks SET text = ?, points = ?, once = ?, record = ?, unit = ?, hidden = ? WHERE id = ?').run(
       text, b.points !== undefined ? Math.min(10, Math.max(1, Number(b.points) || 1)) : t.points,
-      b.once !== undefined ? (b.once ? 1 : 0) : t.once, b.hidden !== undefined ? (b.hidden ? 1 : 0) : t.hidden, t.id);
+      k.once, k.record, k.unit, b.hidden !== undefined ? (b.hidden ? 1 : 0) : t.hidden, t.id);
     broadcast(ev.id, 'tasks'); broadcast(ev.id, 'leaderboard');
     return json(req, res, 200, { ok: true });
   }

@@ -1,5 +1,12 @@
 // Verwaltung: Feiern, Design, Einstellungen, Aufgaben, Moderation, Gäste, Bibliothek.
-import { $, $$, api, esc, timeAgo, toast, wireDialogs } from '/shared/common.js';
+import { $, $$, api, esc, timeAgo, toast, wireDialogs, icon, deriveTheme } from '/shared/common.js';
+
+const initial = (n) => [...String(n ?? '').trim()][0] ?? '?';
+const copyBtn = (value, label = 'Kopieren') => `<button class="icon-btn copy" type="button" data-copy="${esc(value)}" aria-label="${label}" title="${label}">${icon('copy')}</button>`;
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copy); toast('Kopiert'); } catch { toast(b.dataset.copy); }
+});
 
 const S = { me: null, events: [], pools: [], current: null, tab: 'overview', photoFilter: 'all', photos: [], photosEnd: false, stream: null };
 const main = $('#main');
@@ -17,6 +24,11 @@ const WORDS = ['sonnenblume', 'glueckspilz', 'tanzflaeche', 'sternschnuppe', 'ko
 const slugify = (s) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
   .replace(/&/g, '-').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 const fmtBytes = (b) => b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+/** Art einer Aufgabe: normal, nur einmal, Rekord (höchster/niedrigster Wert gewinnt). */
+const KINDS = [['normal', 'Normal'], ['once', 'Nur einmal'], ['max', 'Rekord ↑ (höchster Wert)'], ['min', 'Rekord ↓ (niedrigster Wert)']];
+const kindOf = (t) => (t.record === 'max' || t.record === 'min' ? t.record : t.once ? 'once' : 'normal');
+const kindSelect = (cls, sel = 'normal') => `<select class="${cls}" name="kind" title="Art der Aufgabe">${KINDS.map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+const unitInput = (cls, val = '', hidden = true) => `<input class="${cls}" name="unit" type="text" maxlength="20" placeholder="Einheit, z. B. Jahre" value="${esc(val)}" ${hidden ? 'hidden' : ''}>`;
 /** Auswahl der Punkte, die eine erledigte Bingo-Aufgabe in der Rangliste bringt. */
 const ptsOptions = (sel = 1, list = [1, 2, 3, 4, 5, 10]) => list.map((p) => `<option value="${p}" ${p === sel ? 'selected' : ''}>${p} ${p === 1 ? 'Punkt' : 'Punkte'}</option>`).join('');
 
@@ -26,7 +38,9 @@ async function init() {
   const me = await api('/api/admin/me').catch(() => null);
   if (!me) { location.href = '/login.html'; return; }
   S.me = me;
-  $('#me').textContent = me.user + (me.role === 'host' ? ' (Gastgeber)' : '');
+  $('#me').textContent = me.user;
+  $('#me-role').textContent = me.role === 'host' ? 'Gastgeber' : 'Verwaltung';
+  $('#me-av').textContent = initial(me.user);
   // Gastgeber: nur die eigene Feier, keine Bibliothek, keine neuen Feiern
   $('#new-btn').hidden = me.role === 'host';
   $('#lib-btn').hidden = me.role === 'host';
@@ -38,21 +52,31 @@ async function init() {
 }
 async function loadEvents() {
   S.events = (await api('/api/admin/events')).events;
-  $('#ev-list').innerHTML = S.events.map((e) => `<button class="ev-item ${e.archived ? 'archived' : ''} ${S.current?.id === e.id ? 'active' : ''}" data-id="${e.id}">
+  $('#ev-list').innerHTML = S.events.map((e) => `<button class="ev-item ${e.archived ? 'archived' : ''} ${S.current?.id === e.id ? 'active' : ''}" data-id="${e.id}" style="--dot:${esc(e.theme?.primary ?? '')}">
       <b>${esc(e.title)}</b><small>${esc(e.date || e.slug)} · ${e.photo_count} Fotos · ${e.guest_count} Gäste${e.archived ? ' · archiviert' : ''}</small></button>`).join('')
-    || '<p class="muted small">Noch keine Feier.</p>';
+    || '<p class="ev-empty">Noch keine Feier.</p>';
 }
-$('#ev-list').addEventListener('click', (e) => { const b = e.target.closest('.ev-item'); if (b) openEvent(Number(b.dataset.id)); });
+$('#ev-list').addEventListener('click', (e) => { const b = e.target.closest('.ev-item'); if (b) { closeNav(); openEvent(Number(b.dataset.id)); } });
 $('#logout').addEventListener('click', async () => { await api('/api/admin/logout', { method: 'POST' }).catch(() => {}); location.href = '/login.html'; });
-$('#lib-btn').addEventListener('click', openLibrary);
+$('#lib-btn').addEventListener('click', () => { closeNav(); openLibrary(); });
+
+/* Mobile Seitenleiste (Schublade) */
+const closeNav = () => { document.body.classList.remove('nav-open'); $('#scrim').hidden = true; $('#nav-toggle').setAttribute('aria-expanded', 'false'); };
+$('#nav-toggle').addEventListener('click', () => {
+  const open = !document.body.classList.contains('nav-open');
+  document.body.classList.toggle('nav-open', open); $('#scrim').hidden = !open; $('#nav-toggle').setAttribute('aria-expanded', String(open));
+});
+$('#scrim').addEventListener('click', closeNav);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNav(); });
 
 /* ================================================================ Neue Feier */
 $('#new-btn').addEventListener('click', async () => {
+  closeNav();
   const f = $('#new-form'); f.reset();
   f.password.value = WORDS[Math.floor(Math.random() * WORDS.length)];
   $('#new-err').textContent = '';
   S.pools = (await api('/api/admin/pools')).pools;
-  $('#new-pools').innerHTML = '<b class="small">Aufgaben-Pools übernehmen</b>' + S.pools.map((p) =>
+  $('#new-pools').innerHTML = '<p class="list-label">Aufgaben-Pools übernehmen</p>' + S.pools.map((p) =>
     `<label class="check"><input type="checkbox" name="pool" value="${p.id}" ${p.name === 'Hochzeit' || p.name === 'Party allgemein' ? 'checked' : ''}><span>${esc(p.name)} <small>${p.tasks.length} Aufgaben – ${esc(p.description)}</small></span></label>`).join('');
   $('#new-dlg').showModal();
 });
@@ -90,11 +114,12 @@ function renderEvent() {
   const TABS = [['overview', 'Übersicht'], ['settings', 'Design & Einstellungen'], ['tasks', 'Aufgaben'], ['photos', 'Fotos'], ['guests', 'Gäste']];
   main.innerHTML = `
     <div class="ev-head">
-      <div><h2>${esc(ev.title)}</h2><a href="${ev.url}" target="_blank" rel="noopener">${esc(ev.url)}</a></div>
-      <div class="row gap"><a class="btn" href="/karten.html?id=${ev.id}" target="_blank">🖨 Tischkarten</a>
-      <a class="btn" href="${ev.url}?k=${encodeURIComponent(ev.password)}&next=diashow" target="_blank" rel="noopener">📺 Diashow</a></div>
+      <div><h2>${esc(ev.title)}</h2>
+        <div class="ev-url-row"><a class="ev-url" href="${ev.url}" target="_blank" rel="noopener">${esc(ev.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}${icon('external')}</a>${copyBtn(ev.url, 'Adresse kopieren')}</div></div>
+      <div class="row gap"><a class="btn" href="/karten.html?id=${ev.id}" target="_blank">${icon('printer')}Tischkarten</a>
+      <a class="btn" href="${ev.url}?k=${encodeURIComponent(ev.password)}&next=diashow" target="_blank" rel="noopener">${icon('slideshow')}Diashow</a></div>
     </div>
-    <nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'active' : ''}">${l}${k === 'photos' && ev.stats.pending ? ` (${ev.stats.pending} offen)` : ''}</button>`).join('')}</nav>
+    <nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'active' : ''}">${l}${k === 'photos' && ev.stats.pending ? ` <span class="count">${ev.stats.pending}</span>` : ''}</button>`).join('')}</nav>
     <div id="tab"></div>`;
   for (const b of $$('.tabs button', main)) b.addEventListener('click', () => { S.tab = b.dataset.tab; renderEvent(); });
   ({ overview: renderOverview, settings: renderSettings, tasks: renderTasks, photos: renderPhotos, guests: renderGuests })[S.tab]();
@@ -108,46 +133,46 @@ async function renderOverview() {
     <div class="grid2">
       <div class="card">
         <h3>So kommen Gäste rein</h3>
-        <p class="bigurl">${esc(ev.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</p>
-        <dl class="kv"><dt>Passwort</dt><dd>${esc(ev.password)}</dd></dl>
-        <div class="row gap" style="margin-top:1rem;align-items:flex-end">
+        <p class="bigurl">${esc(ev.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}${copyBtn(ev.url, 'Adresse kopieren')}</p>
+        <div class="secret-row">Passwort <span class="secret">${esc(ev.password)}</span>${copyBtn(ev.password, 'Passwort kopieren')}</div>
+        <div class="qr-row">
           <img class="qr-prev" src="/api/admin/events/${ev.id}/qr.svg?pw=1" alt="QR-Code">
-          <p class="small muted" style="flex:1;min-width:160px">Der QR-Code enthält das Passwort – Scannen genügt, dann nur noch den Namen eingeben.</p>
+          <p class="small muted">Der QR-Code enthält das Passwort – Scannen genügt, dann nur noch den Namen eingeben.</p>
         </div>
         <div class="actions">
-          <a class="btn" href="/karten.html?id=${ev.id}" target="_blank">🖨 Tischkarten (A6)</a>
-          <a class="btn" href="/karten.html?id=${ev.id}&format=poster" target="_blank">🖼 Aushang (A4)</a>
-          <a class="btn" href="/api/admin/events/${ev.id}/qr.svg?pw=1" download="${ev.slug}-qr.svg">QR als SVG</a>
+          <a class="btn" href="/karten.html?id=${ev.id}" target="_blank">${icon('printer')}Tischkarten (A6)</a>
+          <a class="btn" href="/karten.html?id=${ev.id}&format=poster" target="_blank">${icon('printer')}Aushang (A4)</a>
+          <a class="btn" href="/api/admin/events/${ev.id}/qr.svg?pw=1" download="${ev.slug}-qr.svg">${icon('download')}QR als SVG</a>
         </div>
       </div>
       <div class="card">
         <h3>Zahlen</h3>
-        <dl class="kv">
-          <dt>Fotos</dt><dd>${st.photos} (${fmtBytes(st.bytes)})</dd>
-          <dt>davon Fotobox</dt><dd>${st.box ?? 0}</dd>
-          <dt>warten auf Freigabe</dt><dd>${st.pending ?? 0}</dd>
-          <dt>ausgeblendet</dt><dd>${st.hidden ?? 0}</dd>
-        </dl>
+        <div class="kpis">
+          <div class="kpi"><span>Fotos</span><b>${st.photos}</b><small>${fmtBytes(st.bytes)}</small></div>
+          <div class="kpi"><span>Fotobox</span><b>${st.box ?? 0}</b></div>
+          <button class="kpi ${st.pending ? 'warn' : ''}" type="button" id="kpi-pending"><span>Warten auf Freigabe</span><b>${st.pending ?? 0}</b></button>
+          <div class="kpi"><span>Ausgeblendet</span><b>${st.hidden ?? 0}</b></div>
+        </div>
         <div class="actions">
-          <a class="btn primary" href="/api/admin/events/${ev.id}/zip">⬇︎ Alle Fotos als ZIP</a>
-          <a class="btn" href="${ev.url}" target="_blank" rel="noopener">Gäste-Seite öffnen</a>
+          <a class="btn primary" href="/api/admin/events/${ev.id}/zip">${icon('download')}Alle Fotos als ZIP</a>
+          <a class="btn" href="${ev.url}" target="_blank" rel="noopener">${icon('external')}Gäste-Seite</a>
         </div>
       </div>
       ${S.me.role === 'admin' ? `<div class="card">
-        <h3>Gastgeber-Zugang</h3>
+        <h3>${icon('user-plus')}Gastgeber-Zugang</h3>
         <p class="small muted">Für das Brautpaar o. Ä.: sieht nur diese Feier, kann Fotos moderieren, Aufgaben pflegen, Texte/Design ändern und das ZIP laden. Adresse und Gäste-Passwort bleiben bei dir.</p>
         <div id="hosts"></div>
         <form class="add-row" id="host-form"><input type="text" name="name" placeholder="Benutzername" value="${esc(ev.slug.slice(0, 32))}" required pattern="[A-Za-z0-9._\-]{2,32}"><button class="btn">Zugang anlegen</button></form>
       </div>` : ''}
       <div class="card">
-        <h3>📸 Fotobox</h3>
+        <h3>${icon('camera')}Fotobox</h3>
         ${ev.settings.boxGalleryUrl
           ? `<p class="small muted">Die Box lädt wie gewohnt per FTP hoch; diese Seite holt neue Bilder jede Minute aus ihrer Galerie.</p>
              <p class="small"><a href="${esc(ev.settings.boxGalleryUrl)}" target="_blank" rel="noopener">${esc(ev.settings.boxGalleryUrl)}</a></p>
              <dl class="kv" id="sync-state"><dt>Stand</dt><dd>…</dd></dl>
-             <div class="actions"><button class="btn" id="sync-now">🔄 Jetzt abgleichen</button></div>`
+             <div class="actions"><button class="btn" id="sync-now">${icon('refresh')}<span>Jetzt abgleichen</span></button></div>`
           : `<p class="small muted">Noch nicht verknüpft. ${S.me.role === 'admin' ? 'Unter „Design &amp; Einstellungen → Fotos &amp; Galerie“ den Link zur Fotobox-Galerie eintragen (z.&nbsp;B. https://fotobox.example.com/galerie/lisa-tim/).' : 'Das richtet die Verwaltung ein.'}</p>`}
-        ${S.me.role === 'admin' ? `<details class="small" style="margin-top:.8rem"><summary class="muted">Alternative: direkter Upload per HTTP</summary>
+        ${S.me.role === 'admin' ? `<details style="margin-top:14px"><summary>${icon('chevron-down')}Alternative: direkter Upload per HTTP</summary>
           <dl class="kv"><dt>URL</dt><dd><code>${esc(boxUrl)}</code></dd><dt>Token</dt><dd><code>${esc(ev.box_token)}</code></dd></dl>
           <button class="btn small" id="rot-token">Neuen Token erzeugen</button></details>` : ''}
       </div>
@@ -164,12 +189,13 @@ async function renderOverview() {
   if (ev.settings.boxGalleryUrl) {
     showSync(await api(`/api/admin/events/${ev.id}/box-sync`));
     $('#sync-now').addEventListener('click', async (e) => {
-      e.target.disabled = true; e.target.textContent = '⏳ Gleiche ab …';
+      const btn = e.currentTarget; btn.disabled = true; btn.querySelector('span').textContent = 'Gleiche ab …';
       try { const st = await api(`/api/admin/events/${ev.id}/box-sync`, { method: 'POST' }); showSync(st); toast(st.error ? `Fehler: ${st.error}` : 'Abgleich fertig'); }
       catch (er) { toast(er.message); }
-      e.target.disabled = false; e.target.textContent = '🔄 Jetzt abgleichen';
+      btn.disabled = false; btn.querySelector('span').textContent = 'Jetzt abgleichen';
     });
   }
+  $('#kpi-pending').addEventListener('click', () => { S.photoFilter = 'pending'; S.tab = 'photos'; renderEvent(); });
   if (S.me.role !== 'admin') return;
   renderHosts();
   $('#rot-token').addEventListener('click', async () => {
@@ -183,7 +209,7 @@ async function renderOverview() {
   $('#del').addEventListener('click', async () => {
     const c = prompt(`Alle ${st.photos} Fotos und Daten werden gelöscht – das lässt sich nicht rückgängig machen.\nZur Bestätigung die Adresse eintippen: ${ev.slug}`);
     if (c === null) return;
-    try { await api(`/api/admin/events/${ev.id}`, { method: 'DELETE', json: { confirm: c.trim() } }); S.current = null; location.hash = ''; await loadEvents(); main.innerHTML = '<div class="empty-main"><h2>Gelöscht</h2></div>'; }
+    try { await api(`/api/admin/events/${ev.id}`, { method: 'DELETE', json: { confirm: c.trim() } }); S.current = null; location.hash = ''; await loadEvents(); main.innerHTML = `<div class="empty-main"><div class="empty-icon">${icon('trash')}</div><h2>Gelöscht</h2><p>Die Feier und alle Fotos wurden entfernt.</p></div>`; }
     catch (e) { toast(e.message); }
   });
 }
@@ -200,8 +226,8 @@ async function renderHosts() {
   const ev = S.current;
   const { hosts } = await api(`/api/admin/events/${ev.id}/hosts`);
   $('#hosts').innerHTML = hosts.length
-    ? `<table><tbody>${hosts.map((h) => `<tr data-n="${esc(h.name)}"><td><b>${esc(h.name)}</b><br><small class="muted">seit ${timeAgo(h.created_at)}</small></td>
-        <td style="text-align:right"><button class="btn small reset">Neues Passwort</button> <button class="btn small ghost danger hdel">Löschen</button></td></tr>`).join('')}</tbody></table>`
+    ? `<div class="table-wrap"><table><tbody>${hosts.map((h) => `<tr data-n="${esc(h.name)}"><td><b>${esc(h.name)}</b><br><small class="muted">seit ${timeAgo(h.created_at)}</small></td>
+        <td style="text-align:right;white-space:nowrap"><button class="btn small reset">Neues Passwort</button> <button class="btn small danger hdel">Löschen</button></td></tr>`).join('')}</tbody></table></div>`
     : '<p class="small muted">Noch kein Zugang angelegt.</p>';
   $('#hosts').onclick = async (e) => {
     const n = e.target.closest('tr')?.dataset.n; if (!n) return;
@@ -252,11 +278,20 @@ function renderSettings() {
             <option value="modern" ${t.font === 'modern' ? 'selected' : ''}>Modern</option>
             <option value="verspielt" ${t.font === 'verspielt' ? 'selected' : ''}>Verspielt</option></select></label>
         </div>
+        <div class="theme-preview">
+          ${['light', 'dark'].map((m) => `<div class="tp font-${t.font}" data-theme="${m}">
+            <div class="tp-mode">${m === 'light' ? 'Hell' : 'Dunkel'}</div>
+            <p class="tp-title">${esc(ev.title)}</p>
+            <div class="tp-card"><span class="badge">2 Punkte</span><p>Ein Selfie mit dem Brautpaar</p><span class="btn">Foto machen</span></div>
+            <div class="tp-dock"><span class="on"></span><span></span><span></span><span></span></div>
+          </div>`).join('')}
+        </div>
+        <p class="preview-note">Vorschau der Gäste-Seite. Im Dunkelmodus werden die Farben automatisch angepasst, damit alles lesbar bleibt.</p>
         <label>Titelbild</label>
-        <div class="row gap" style="align-items:flex-start">
-          ${ev.cover_url ? `<img class="cover-prev" src="${ev.cover_url}" alt="">` : '<div class="cover-prev"></div>'}
+        <div class="cover-row">
+          ${ev.cover_url ? `<img class="cover-prev" src="${ev.cover_url}" alt="">` : `<div class="cover-prev">${icon('gallery')}</div>`}
           <div><input type="file" id="cover-in" accept="image/*" hidden>
-            <button type="button" class="btn" id="cover-btn">Bild wählen …</button>
+            <button type="button" class="btn" id="cover-btn">${icon('gallery')}Bild wählen …</button>
             ${ev.cover_url ? '<button type="button" class="btn ghost" id="cover-del">Entfernen</button>' : ''}
             <p class="small muted">Querformat wirkt am besten, wird oben auf der Startseite gezeigt.</p></div>
         </div>
@@ -286,9 +321,20 @@ function renderSettings() {
       <div class="savebar"><button class="btn primary" type="submit">Speichern</button><span class="muted small" id="save-state"></span></div>
     </form>`;
   const f = $('#sf');
+  const preview = () => {
+    const vars = deriveTheme({ primary: f.c_primary.value, accent: f.c_accent.value, bg: f.c_bg.value, text: f.c_text.value });
+    for (const tp of $$('.tp', f)) {
+      for (const [k, v] of Object.entries(vars)) tp.style.setProperty(k, v);
+      tp.classList.remove('font-elegant', 'font-modern', 'font-verspielt'); tp.classList.add(`font-${f.font.value}`);
+    }
+  };
+  preview();
+  f.addEventListener('input', (e) => { if (e.target.name?.startsWith('c_') || e.target.name === 'font') preview(); });
+  f.addEventListener('change', (e) => { if (e.target.name === 'font') preview(); });
   for (const b of $$('.preset', f)) b.addEventListener('click', () => {
     const p = PRESETS[Number(b.dataset.i)];
     for (const k of ['primary', 'accent', 'bg', 'text']) f[`c_${k}`].value = p[k];
+    preview();
   });
   $('#cover-btn').addEventListener('click', () => $('#cover-in').click());
   $('#cover-in').addEventListener('change', async (e) => {
@@ -322,26 +368,27 @@ async function renderTasks() {
   S.pools = pools;
   const active = tasks.filter((t) => !t.hidden).length;
   $('#tab').innerHTML = `
-    <p class="muted">${active} aktive Aufgaben. Gäste sehen davon je ${ev.settings.handSize} gleichzeitig. <b>Punkte</b>: so viel zählt die Aufgabe in der Rangliste, wenn ein Gast sie mit einem Foto erledigt (schwierige Aufgaben ruhig höher bewerten). <b>Nur einmal</b>: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie für alle.</p>
+    <p class="help-line">${active} aktive Aufgaben · Gäste sehen je ${ev.settings.handSize} gleichzeitig.</p>
+    <details class="help-box"><summary>${icon('chevron-down')}So funktionieren Punkte, „Nur einmal“ und Rekorde</summary><p><b>Punkte</b>: so viel zählt die Aufgabe in der Rangliste, wenn ein Gast sie mit einem Foto erledigt (schwierige Aufgaben ruhig höher bewerten). <b>Nur einmal</b>: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie für alle. <b>Rekord</b>: Gäste geben beim Foto einen Wert an (z. B. Alter, Ehejahre, km Anreise); der beste Wert hält den Rekord und bekommt die Punkte, überbieten ist jederzeit erlaubt. Rekorde stehen für alle sichtbar in der „Rekord-Jagd“ statt in den Bingo-Karten.</p></details>
     <div class="add-row">
       <select id="pool-sel">${pools.map((p) => `<option value="${p.id}">${esc(p.name)} (${p.tasks.length})</option>`).join('')}</select>
-      <button class="btn" id="import">Pool übernehmen</button>
+      <button class="btn" id="import">${icon('download')}Pool übernehmen</button>
     </div>
     <form class="add-row" id="add-task">
       <input type="text" name="text" placeholder="Neue Aufgabe, z. B. „Ein Foto mit dem Trauzeugen“" maxlength="200" required>
       <select name="points" title="Punkte für die Rangliste">${ptsOptions(1, [1, 2, 3, 5])}</select>
-      <label class="check" style="margin:0"><input type="checkbox" name="once"> nur einmal</label>
-      <button class="btn primary">Hinzufügen</button>
+      ${kindSelect('kind-sel')}${unitInput('unit-in')}
+      <button class="btn primary">${icon('plus')}Hinzufügen</button>
     </form>
-    <table><thead><tr><th>Aufgabe</th><th>Punkte</th><th>Nur einmal</th><th>Aktiv</th><th>Erledigt</th><th>Herkunft</th><th></th></tr></thead>
+    <div class="table-wrap"><table><thead><tr><th>Aufgabe</th><th>Punkte</th><th>Art</th><th>Aktiv</th><th class="num">Erledigt</th><th>Herkunft</th><th></th></tr></thead>
     <tbody>${tasks.map((t) => `<tr data-id="${t.id}" class="${t.hidden ? 'hidden-row' : ''}">
       <td><span class="txt">${esc(t.text)}</span></td>
       <td><select class="pts" title="Punkte für die Rangliste">${ptsOptions(t.points)}</select></td>
-      <td><input type="checkbox" class="once" ${t.once ? 'checked' : ''}></td>
-      <td><input type="checkbox" class="act" ${t.hidden ? '' : 'checked'}></td>
-      <td>${t.done}×</td>
+      <td>${kindSelect('kind', kindOf(t))}${unitInput('unit', t.unit, !t.record)}</td>
+      <td><input type="checkbox" class="act switch" ${t.hidden ? '' : 'checked'} aria-label="Aktiv"></td>
+      <td class="num">${t.done}×</td>
       <td><span class="tag">${t.guest ? `Gast: ${esc(t.guest)}` : esc(t.source || '–')}</span></td>
-      <td><button class="btn small ghost del">🗑</button></td></tr>`).join('')}</tbody></table>`;
+      <td><button class="icon-btn del" aria-label="Löschen" title="Löschen">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
   const patch = (id, json) => api(`/api/admin/events/${ev.id}/tasks/${id}`, { method: 'PATCH', json }).catch((e) => toast(e.message));
   $('#import').addEventListener('click', async () => {
     const r = await api(`/api/admin/events/${ev.id}/import`, { method: 'POST', json: { poolId: Number($('#pool-sel').value) } });
@@ -349,14 +396,21 @@ async function renderTasks() {
   });
   $('#add-task').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api(`/api/admin/events/${ev.id}/tasks`, { method: 'POST', json: { text: f.text.value, points: Number(f.points.value), once: f.once.checked } }); renderTasks(); }
+    if ((f.kind.value === 'max' || f.kind.value === 'min') && !f.unit.value.trim()) { toast('Bitte eine Einheit für den Rekord angeben, z. B. „Jahre“'); f.unit.focus(); return; }
+    try { await api(`/api/admin/events/${ev.id}/tasks`, { method: 'POST', json: { text: f.text.value, points: Number(f.points.value), kind: f.kind.value, unit: f.unit.value } }); renderTasks(); }
     catch (er) { toast(er.message); }
   });
   const tb = $('tbody', $('#tab'));
   tb.addEventListener('change', async (e) => {
     const id = Number(e.target.closest('tr').dataset.id);
     if (e.target.matches('.pts')) await patch(id, { points: Number(e.target.value) });
-    if (e.target.matches('.once')) await patch(id, { once: e.target.checked });
+    if (e.target.matches('.kind')) {
+      const u = e.target.closest('td').querySelector('.unit');
+      u.hidden = !['max', 'min'].includes(e.target.value);
+      await patch(id, { kind: e.target.value, unit: u.value });
+      if (!u.hidden && !u.value) { u.focus(); toast('Jetzt noch die Einheit eintragen, z. B. „Jahre“'); }
+    }
+    if (e.target.matches('.unit')) await patch(id, { unit: e.target.value });
     if (e.target.matches('.act')) { await patch(id, { hidden: !e.target.checked }); e.target.closest('tr').classList.toggle('hidden-row', !e.target.checked); }
   });
   tb.addEventListener('click', async (e) => {
@@ -375,10 +429,10 @@ async function renderTasks() {
 /* ---------- Fotos / Moderation ---------- */
 function renderPhotos() {
   $('#tab').innerHTML = `
-    <div class="seg">${[['all', 'Alle'], ['bingo', '🎯 Bingo'], ['shared', '📷 Geteilt'], ['box', '📸 Fotobox'], ['pending', 'Warten auf Freigabe'], ['hidden', 'Ausgeblendet']].map(([k, l]) => `<button data-f="${k}" class="${S.photoFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div>
+    <div class="segmented photo-filter">${[['all', 'Alle'], ['bingo', 'Bingo'], ['shared', 'Geteilt'], ['box', 'Fotobox'], ['pending', 'Warten auf Freigabe'], ['hidden', 'Ausgeblendet']].map(([k, l]) => `<button data-f="${k}" class="${S.photoFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div>
     <div class="mod-grid" id="mod"></div>
     <p class="center"><button class="btn" id="more" hidden>Mehr laden</button></p>`;
-  for (const b of $$('.seg button', $('#tab'))) b.addEventListener('click', () => { S.photoFilter = b.dataset.f; renderPhotos(); });
+  for (const b of $$('.photo-filter button', $('#tab'))) b.addEventListener('click', () => { S.photoFilter = b.dataset.f; renderPhotos(); });
   $('#more').addEventListener('click', () => loadPhotos(false));
   $('#mod').addEventListener('click', onModClick);
   loadPhotos(true);
@@ -396,12 +450,15 @@ async function loadPhotos(reset) {
 }
 const modTile = (p) => `<div class="mod ${p.hidden ? 'is-hidden' : ''} ${!p.approved && !p.hidden ? 'is-pending' : ''}" data-id="${p.id}">
   <img src="/admin-img/${S.current.id}/thumb/${p.file}.webp" loading="lazy" alt="" data-full="/admin-img/${S.current.id}/preview/${p.file}.webp">
-  <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `🎯 ${esc(p.task)}` : timeAgo(p.created_at)}</span></div>
+  ${p.hidden ? '<span class="mod-flag">Ausgeblendet</span>' : !p.approved ? '<span class="mod-flag">Wartet auf Freigabe</span>' : ''}
+  <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `${p.record ? '🏆' : '🎯'} ${esc(p.task)}${p.record && p.value !== null ? ` · ${esc(String(p.value).replace('.', ','))} ${esc(p.unit ?? '')}` : ''}` : timeAgo(p.created_at)}</span>
+    ${p.comment ? `<span class="mod-comment" title="${esc(p.comment)}">${icon('message')}${esc(p.comment)}</span>` : ''}</div>
   <div class="btns">
-    ${!p.approved ? '<button data-a="approve" title="Freigeben">✅</button>' : ''}
-    <button data-a="toggle" title="${p.hidden ? 'Wieder zeigen' : 'Ausblenden'}">${p.hidden ? '👁' : '🙈'}</button>
-    <a href="/admin-img/${S.current.id}/full/${p.file}.jpg?dl=1" title="Herunterladen" class="btn ghost small" style="border:0;flex:1">⬇︎</a>
-    <button data-a="delete" title="Löschen">🗑</button>
+    ${!p.approved ? `<button data-a="approve" title="Freigeben" aria-label="Freigeben">${icon('check')}Freigeben</button>` : ''}
+    <button data-a="toggle" title="${p.hidden ? 'Wieder zeigen' : 'Ausblenden'}" aria-label="${p.hidden ? 'Wieder zeigen' : 'Ausblenden'}">${icon(p.hidden ? 'eye' : 'eye-off')}</button>
+    ${p.comment ? `<button data-a="uncomment" title="Kommentar entfernen" aria-label="Kommentar entfernen">${icon('message-x')}</button>` : ''}
+    <a href="/admin-img/${S.current.id}/full/${p.file}.jpg?dl=1" title="Herunterladen" aria-label="Herunterladen">${icon('download')}</a>
+    <button data-a="delete" title="Löschen" aria-label="Löschen">${icon('trash')}</button>
   </div></div>`;
 async function onModClick(e) {
   const el = e.target.closest('.mod'); if (!el) return;
@@ -411,7 +468,7 @@ async function onModClick(e) {
   const url = `/api/admin/events/${S.current.id}/photos/${id}`;
   try {
     if (a === 'delete') { if (!confirm('Foto endgültig löschen?')) return; await api(url, { method: 'DELETE' }); S.photos = S.photos.filter((x) => x.id !== id); el.remove(); return; }
-    const upd = await api(url, { method: 'PATCH', json: a === 'approve' ? { approved: true } : { hidden: !p.hidden } });
+    const upd = await api(url, { method: 'PATCH', json: a === 'approve' ? { approved: true } : a === 'uncomment' ? { comment: '' } : { hidden: !p.hidden } });
     Object.assign(p, upd); el.outerHTML = modTile(p);
   } catch (er) { toast(er.message); }
 }
@@ -421,10 +478,10 @@ async function renderGuests() {
   const ev = S.current;
   const r = await api(`/api/admin/events/${ev.id}/guests`);
   const pts = new Map(r.leaderboard.map((x) => [x.id, x]));
-  $('#tab').innerHTML = `<p class="muted">${r.guests.length} Anmeldungen. Gesperrte Gäste können nichts mehr hochladen und fallen aus der Rangliste.</p>
-    <table><thead><tr><th>Name</th><th>Fotos</th><th>Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>Gesperrt</th></tr></thead><tbody>
-    ${r.guests.map((g) => `<tr data-id="${g.id}" class="${g.blocked ? 'hidden-row' : ''}"><td><b>${esc(g.name)}</b></td><td>${g.photos}</td><td>${pts.get(g.id)?.points ?? 0}</td>
-      <td>${timeAgo(g.last_seen)}</td><td>${timeAgo(g.created_at)}</td><td><input type="checkbox" class="blk" ${g.blocked ? 'checked' : ''}></td></tr>`).join('')}</tbody></table>`;
+  $('#tab').innerHTML = `<p class="help-line" style="margin-bottom:12px">${r.guests.length} Anmeldungen · Gesperrte Gäste können nichts mehr hochladen und fallen aus der Rangliste.</p>
+    <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>Gesperrt</th></tr></thead><tbody>
+    ${r.guests.map((g) => `<tr data-id="${g.id}" class="${g.blocked ? 'hidden-row' : ''}"><td><span class="guest-cell"><span class="avatar sm">${esc(initial(g.name))}</span><b>${esc(g.name)}</b></span></td><td class="num">${g.photos}</td><td class="num">${pts.get(g.id)?.points ?? 0}</td>
+      <td>${timeAgo(g.last_seen)}</td><td>${timeAgo(g.created_at)}</td><td><input type="checkbox" class="blk switch" ${g.blocked ? 'checked' : ''} aria-label="Gesperrt"></td></tr>`).join('')}</tbody></table></div>`;
   $('tbody', $('#tab')).addEventListener('change', async (e) => {
     if (!e.target.matches('.blk')) return;
     const tr = e.target.closest('tr');
@@ -439,17 +496,17 @@ async function openLibrary() {
   for (const b of $$('.ev-item')) b.classList.remove('active');
   location.hash = 'bibliothek';
   const { pools } = await api('/api/admin/pools');
-  main.innerHTML = `<div class="ev-head"><div><h2>📚 Aufgaben-Bibliothek</h2><p class="muted">Vorlagen für alle Feiern. Beim Anlegen einer Feier oder unter „Aufgaben“ übernimmst du einen Pool als Kopie – Änderungen hier betreffen bestehende Feiern nicht.</p></div></div>
-    <form class="add-row" id="new-pool"><input type="text" name="name" placeholder="Neuer Pool, z. B. „Sommerfest“" required maxlength="60"><button class="btn">Pool anlegen</button></form>
+  main.innerHTML = `<div class="ev-head"><div><h2 class="lib-title">${icon('book')}Aufgaben-Bibliothek</h2><p class="ev-sub">Vorlagen für alle Feiern. Beim Anlegen einer Feier oder unter „Aufgaben“ übernimmst du einen Pool als Kopie – Änderungen hier betreffen bestehende Feiern nicht.</p></div></div>
+    <form class="add-row" id="new-pool"><input type="text" name="name" placeholder="Neuer Pool, z. B. „Sommerfest“" required maxlength="60"><button class="btn">${icon('plus')}Pool anlegen</button></form>
     ${pools.map((p) => `<div class="card pool" data-pool="${p.id}">
       <div class="pool-head"><h3>${esc(p.name)} <small class="muted">${p.tasks.length} Aufgaben</small></h3><button class="btn small ghost del-pool">Pool löschen</button></div>
       <p class="small muted">${esc(p.description)}</p>
-      <table><tbody>${p.tasks.map((t) => `<tr data-id="${t.id}"><td><span class="txt">${esc(t.text)}</span></td>
+      <div class="table-wrap"><table><tbody>${p.tasks.map((t) => `<tr data-id="${t.id}"><td><span class="txt">${esc(t.text)}</span></td>
         <td style="width:120px"><select class="pts" title="Punkte für die Rangliste">${ptsOptions(t.points)}</select></td>
-        <td style="width:120px"><label class="check" style="margin:0"><input type="checkbox" class="once" ${t.once ? 'checked' : ''}> nur einmal</label></td>
-        <td style="width:50px"><button class="btn small ghost del">🗑</button></td></tr>`).join('')}</tbody></table>
+        <td style="width:260px">${kindSelect('kind', kindOf(t))}${unitInput('unit', t.unit, !t.record)}</td>
+        <td style="width:50px"><button class="icon-btn del" aria-label="Löschen" title="Löschen">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>
       <form class="add-row add-lib"><input type="text" name="text" placeholder="Aufgabe hinzufügen" maxlength="200" required><select name="points" title="Punkte für die Rangliste">${ptsOptions(1, [1, 2, 3, 5])}</select>
-        <label class="check" style="margin:0"><input type="checkbox" name="once"> nur einmal</label><button class="btn">＋</button></form>
+        ${kindSelect('kind-sel')}${unitInput('unit-in')}<button class="btn" aria-label="Hinzufügen">${icon('plus')}</button></form>
     </div>`).join('')}`;
   $('#new-pool').addEventListener('submit', async (e) => { e.preventDefault(); try { await api('/api/admin/pools', { method: 'POST', json: { name: e.target.name.value } }); openLibrary(); } catch (er) { toast(er.message); } });
   for (const card of $$('.pool', main)) {
@@ -457,12 +514,17 @@ async function openLibrary() {
     $('.del-pool', card).addEventListener('click', async () => { if (confirm('Pool mit allen Vorlagen löschen? (Feiern behalten ihre Kopien.)')) { await api(`/api/admin/pools/${pid}`, { method: 'DELETE' }); openLibrary(); } });
     $('.add-lib', card).addEventListener('submit', async (e) => {
       e.preventDefault(); const f = e.target;
-      try { await api(`/api/admin/pools/${pid}/tasks`, { method: 'POST', json: { text: f.text.value, points: Number(f.points.value), once: f.once.checked } }); openLibrary(); } catch (er) { toast(er.message); }
+      try { await api(`/api/admin/pools/${pid}/tasks`, { method: 'POST', json: { text: f.text.value, points: Number(f.points.value), kind: f.kind.value, unit: f.unit.value } }); openLibrary(); } catch (er) { toast(er.message); }
     });
     card.addEventListener('change', async (e) => {
       const tr = e.target.closest('tr'); if (!tr) return; const id = Number(tr.dataset.id);
       if (e.target.matches('.pts')) await api(`/api/admin/library/${id}`, { method: 'PATCH', json: { points: Number(e.target.value) } });
-      if (e.target.matches('.once')) await api(`/api/admin/library/${id}`, { method: 'PATCH', json: { once: e.target.checked } });
+      if (e.target.matches('.kind')) {
+        const u = e.target.closest('td').querySelector('.unit');
+        u.hidden = !['max', 'min'].includes(e.target.value);
+        await api(`/api/admin/library/${id}`, { method: 'PATCH', json: { kind: e.target.value, unit: u.value } });
+      }
+      if (e.target.matches('.unit')) await api(`/api/admin/library/${id}`, { method: 'PATCH', json: { unit: e.target.value } });
     });
     card.addEventListener('click', async (e) => {
       const tr = e.target.closest('tr'); if (!tr) return; const id = Number(tr.dataset.id);
@@ -474,5 +536,12 @@ async function openLibrary() {
     });
   }
 }
+
+// Einheit nur bei Rekord-Aufgaben zeigen (Formulare „hinzufügen“)
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('.kind-sel')) return;
+  const u = e.target.form?.querySelector('.unit-in');
+  if (u) { u.hidden = !['max', 'min'].includes(e.target.value); if (!u.hidden) u.focus(); }
+});
 
 init();

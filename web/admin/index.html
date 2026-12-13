@@ -1,28 +1,48 @@
 <!doctype html>
 <html lang="de">
 <head>
+  <script src="/shared/theme.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#fbfbfa">
   <title>Photo Party · Verwaltung</title>
   <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/shared/base.css">
   <link rel="stylesheet" href="/admin.css">
 </head>
-<body class="font-modern">
+<body class="admin">
+  <header class="m-topbar">
+    <button class="icon-btn" id="nav-toggle" aria-label="Menü" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-menu"/></svg></button>
+    <span class="brand"><span class="brand-mark"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg></span>Photo Party</span>
+  </header>
+  <div class="scrim" id="scrim" hidden></div>
+
   <div class="layout">
-    <aside class="sidebar">
-      <h1>🎉 Photo Party</h1>
-      <button class="btn primary block" id="new-btn">＋ Neue Feier</button>
+    <aside class="sidebar" id="sidebar">
+      <h1 class="brand"><span class="brand-mark"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg></span>Photo Party</h1>
+      <button class="btn block" id="new-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-plus"/></svg>Neue Feier</button>
+      <p class="side-label">Feiern</p>
       <div class="ev-list" id="ev-list"></div>
       <div class="side-foot">
-        <button class="btn ghost block" id="lib-btn">📚 Aufgaben-Bibliothek</button>
-        <span class="muted">Angemeldet als <b id="me"></b></span>
-        <button class="btn ghost small" id="logout">Abmelden</button>
+        <button class="btn ghost block" id="lib-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-book"/></svg>Aufgaben-Bibliothek</button>
+        <div class="me-row">
+          <span class="avatar me-av" id="me-av"></span>
+          <div class="me-txt"><b id="me"></b><small id="me-role"></small></div>
+          <button class="icon-btn" id="logout" aria-label="Abmelden" title="Abmelden"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-logout"/></svg></button>
+        </div>
+        <div class="segmented theme-toggle full icon-only" role="radiogroup" aria-label="Darstellung">
+          <button type="button" role="radio" data-theme-set="light" aria-label="Hell" title="Hell"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-sun"/></svg></button>
+          <button type="button" role="radio" data-theme-set="dark" aria-label="Dunkel" title="Dunkel"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-moon"/></svg></button>
+          <button type="button" role="radio" data-theme-set="auto" aria-label="Automatisch" title="Automatisch"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-auto"/></svg></button>
+        </div>
       </div>
     </aside>
     <main class="main" id="main">
-      <div class="empty-main"><h2>Willkommen!</h2><p>Wähle links eine Feier oder lege eine neue an.</p></div>
+      <div class="empty-main">
+        <div class="empty-icon"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-gallery"/></svg></div>
+        <h2>Willkommen!</h2><p>Wähle links eine Feier oder lege eine neue an.</p>
+      </div>
     </main>
   </div>
 
@@ -36,8 +56,8 @@
       <label>Datum <input name="date" placeholder="20.12.2026"></label>
       <div id="new-pools"></div>
       <p class="form-error" id="new-err"></p>
-      <div class="row gap end">
-        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+      <div class="row end">
+        <button type="button" class="btn" data-close>Abbrechen</button>
         <button class="btn primary" type="submit">Anlegen</button>
       </div>
     </form>

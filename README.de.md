@@ -8,9 +8,10 @@
 
 **Für Gäste**
 - Pro Feier eine leicht eintippbare Subdomain (`lisa-tim.party.example.com`) mit Passwort; der QR-Code auf den Tischkarten enthält es schon – scannen, Namen eingeben, fertig
-- **Foto-Bingo:** Jeder Gast sieht 3–5 Aufgaben (einstellbar). Mit einem Foto erledigen, Punkte sammeln, sofort kommt eine neue. Einzelne Aufgaben tauschen oder alle neu mischen. Aufgaben mit *nur einmal* verschwinden für alle, sobald jemand sie erledigt hat. Gäste können eigene Aufgaben anlegen. Mit Rangliste.
+- **Foto-Bingo:** Jeder Gast sieht 3–5 Aufgaben (einstellbar). Mit einem Foto erledigen, Punkte sammeln, sofort kommt eine neue. Einzelne Aufgaben tauschen oder alle neu mischen. Aufgaben mit *nur einmal* verschwinden für alle, sobald jemand sie erledigt hat. Gäste können eigene Aufgaben anlegen. **Rekord-Aufgaben** (ältester Gast, längste Ehe, weiteste Anreise …): Gäste geben einen Wert an, der beste Wert hält den Rekord und die Punkte – überbieten ist jederzeit erlaubt. Rangliste mit Siegerpodest.
 - **Massen-Upload:** Hunderte Fotos auf einmal auswählen. Warteschlange mit Fortschritt, 2 parallel, automatische Wiederholung bei Funkloch, Duplikaterkennung (SHA-256), Bildschirm bleibt an. Bingo-Fotos werden im Browser zwischengespeichert (IndexedDB) und überleben ein Neuladen.
 - Fotos werden im Browser verkleinert (Standard 3000 px, ca. 1–2 MB). Der Server entfernt **alle Metadaten inkl. GPS** und erzeugt Vorschaugrößen.
+- Optionaler **Kommentar** je Foto (nachträglich änderbar)
 - Galerie mit Filtern **Alle · Bingo · Geteilt · Fotobox · Meine**, Großansicht mit Wischen, Download, eigene Fotos löschen, Live-Aktualisierung
 - **Live-Diashow** für Beamer/TV mit QR-Code, Passwort und Top 5 der Rangliste; neue Fotos kommen zuerst
 
@@ -22,6 +23,8 @@
 - **Tischkarten zum Drucken** (4× A6 auf A4) und Aushang (A4) mit QR-Code
 - **Gastgeber-Zugänge je Feier** (z. B. fürs Brautpaar): sehen nur ihre Feier, dürfen moderieren, Aufgaben/Texte/Design pflegen und das ZIP laden – aber nicht Adresse oder Gäste-Passwort ändern
 - **Fotobox-Abgleich:** Lädt deine Fotobox schon in eine Web-Galerie hoch (z. B. [Photobooth](https://photoboothproject.github.io/) per FTP), übernimmt Photo Party jede Minute die neuen Bilder – ohne zweiten Upload von der Box. Alternativ kann die Box direkt an die API senden.
+
+- **Moderne Oberfläche mit Darkmode** (Hell/Dunkel/Auto) für Gäste und Verwaltung; Feierfarben werden je Modus automatisch angepasst, damit alles lesbar bleibt
 
 ## Technik
 

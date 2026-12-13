@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { SEED_POOLS } from './seed-tasks.ts';
+import { SEED_POOLS, RECORD_UPGRADES } from './seed-tasks.ts';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'));
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -111,6 +111,17 @@ if (!(db.prepare('PRAGMA table_info(admins)').all() as any[]).some((c) => c.name
 if (!(db.prepare('PRAGMA table_info(photos)').all() as any[]).some((c) => c.name === 'origin')) {
   db.exec('ALTER TABLE photos ADD COLUMN origin TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS photos_origin ON photos(event_id, origin) WHERE origin IS NOT NULL');
+}
+
+// Migration: Rekord-Aufgaben (record = 'max' | 'min', unit = Einheit des Werts) und Kommentar/Wert je Foto
+const colsOf = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name);
+for (const t of ['tasks', 'library']) if (!colsOf(t).includes('record')) {
+  db.exec(`ALTER TABLE ${t} ADD COLUMN record TEXT`);
+  db.exec(`ALTER TABLE ${t} ADD COLUMN unit TEXT NOT NULL DEFAULT ''`);
+}
+if (!colsOf('photos').includes('comment')) {
+  db.exec('ALTER TABLE photos ADD COLUMN comment TEXT');
+  db.exec('ALTER TABLE photos ADD COLUMN value REAL');
 }
 
 export const now = () => new Date().toISOString();
@@ -269,18 +280,49 @@ export function seedLibrary(): void {
   const n = (db.prepare('SELECT COUNT(*) AS n FROM pools').get() as any).n;
   if (n > 0) return;
   const insPool = db.prepare('INSERT INTO pools (name, description) VALUES (?, ?)');
-  const insTask = db.prepare('INSERT INTO library (pool_id, text, points, once) VALUES (?, ?, ?, ?)');
+  const insTask = db.prepare('INSERT INTO library (pool_id, text, points, once, record, unit) VALUES (?, ?, ?, ?, ?, ?)');
   db.exec('BEGIN');
   try {
     for (const p of SEED_POOLS) {
       const id = Number(insPool.run(p.name, p.description).lastInsertRowid);
-      for (const t of p.tasks) insTask.run(id, t.text, t.points ?? 1, t.once ? 1 : 0);
+      for (const t of p.tasks) insTask.run(id, t.text, t.points ?? 1, t.once ? 1 : 0, t.record ?? null, t.unit ?? '');
     }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
+
+/** Einmalig (PRAGMA user_version 1): Rekord-Aufgaben in bestehende Bibliotheken und noch unbenutzte Feier-Aufgaben übernehmen. */
+export function upgradeRecords(): void {
+  if ((db.prepare('PRAGMA user_version').get() as any).user_version >= 1) return;
+  db.exec('BEGIN');
+  try {
+    for (const u of RECORD_UPGRADES) {
+      const pool = db.prepare('SELECT id FROM pools WHERE name = ?').get(u.pool) as any;
+      if (pool) {
+        const r = db.prepare('UPDATE library SET record = ?, unit = ?, once = 0 WHERE pool_id = ? AND text = ?').run(u.record, u.unit, pool.id, u.text);
+        if (!r.changes) db.prepare('INSERT INTO library (pool_id, text, points, once, record, unit) VALUES (?, ?, ?, 0, ?, ?)').run(pool.id, u.text, u.points, u.record, u.unit);
+      }
+      // Feier-Aufgaben nur umstellen, solange noch niemand dafür ein Foto eingereicht hat
+      db.prepare(`UPDATE tasks SET record = ?, unit = ?, once = 0 WHERE text = ? AND record IS NULL
+        AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.task_id = tasks.id)`).run(u.record, u.unit, u.text);
+    }
+    db.exec('PRAGMA user_version = 1');
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+/** Art einer Aufgabe aus der Eingabe: kind = normal | once | max | min (oder altes once=true). */
+export function taskKind(b: any, cur?: { once: number; record: string | null; unit: string }): { once: number; record: string | null; unit: string } {
+  let once = cur?.once ?? 0, record = cur?.record ?? null;
+  if (typeof b.kind === 'string') {
+    once = b.kind === 'once' ? 1 : 0;
+    record = b.kind === 'max' || b.kind === 'min' ? b.kind : null;
+  } else if (b.once !== undefined) { once = b.once ? 1 : 0; if (once) record = null; }
+  const unit = typeof b.unit === 'string' ? b.unit.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 20) : cur?.unit ?? '';
+  return { once: record ? 0 : once, record, unit: record ? unit : '' };
+}
 export const listPools = () => (db.prepare('SELECT * FROM pools ORDER BY name').all() as any[]).map((p) => ({
-  ...p, tasks: db.prepare('SELECT id, text, points, once FROM library WHERE pool_id = ? ORDER BY id').all(p.id),
+  ...p, tasks: db.prepare('SELECT id, text, points, once, record, unit FROM library WHERE pool_id = ? ORDER BY id').all(p.id),
 }));
 export const TASK_MAX = 200;
 export function cleanTaskText(t: unknown): string | null {
@@ -301,7 +343,8 @@ export function addLibraryTask(poolId: number, b: any): any {
   const text = cleanTaskText(b.text);
   if (!text) return 'Aufgabe: 3–200 Zeichen';
   if (!db.prepare('SELECT 1 FROM pools WHERE id = ?').get(poolId)) return 'Pool nicht gefunden';
-  const r = db.prepare('INSERT INTO library (pool_id, text, points, once) VALUES (?, ?, ?, ?)').run(poolId, text, clampPoints(b.points), b.once ? 1 : 0);
+  const k = taskKind(b);
+  const r = db.prepare('INSERT INTO library (pool_id, text, points, once, record, unit) VALUES (?, ?, ?, ?, ?, ?)').run(poolId, text, clampPoints(b.points), k.once, k.record, k.unit);
   return { id: Number(r.lastInsertRowid) };
 }
 export function updateLibraryTask(id: number, b: any): string | null {
@@ -309,7 +352,8 @@ export function updateLibraryTask(id: number, b: any): string | null {
   if (!t) return 'Aufgabe nicht gefunden';
   const text = b.text !== undefined ? cleanTaskText(b.text) : t.text;
   if (!text) return 'Aufgabe: 3–200 Zeichen';
-  db.prepare('UPDATE library SET text=?, points=?, once=? WHERE id=?').run(text, b.points !== undefined ? clampPoints(b.points) : t.points, b.once !== undefined ? (b.once ? 1 : 0) : t.once, id);
+  const k = taskKind(b, t);
+  db.prepare('UPDATE library SET text=?, points=?, once=?, record=?, unit=? WHERE id=?').run(text, b.points !== undefined ? clampPoints(b.points) : t.points, k.once, k.record, k.unit, id);
   return null;
 }
 export const deleteLibraryTask = (id: number) => db.prepare('DELETE FROM library WHERE id = ?').run(id);
@@ -319,11 +363,11 @@ export function importPool(eventId: number, poolId: number): number {
   const existing = new Set((db.prepare('SELECT text FROM tasks WHERE event_id = ?').all(eventId) as any[]).map((r) => r.text.toLowerCase()));
   const pool = db.prepare('SELECT name FROM pools WHERE id = ?').get(poolId) as any;
   if (!pool) return 0;
-  const ins = db.prepare('INSERT INTO tasks (event_id, text, points, once, source, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+  const ins = db.prepare('INSERT INTO tasks (event_id, text, points, once, record, unit, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   let n = 0;
   for (const t of db.prepare('SELECT * FROM library WHERE pool_id = ?').all(poolId) as any[]) {
     if (existing.has(t.text.toLowerCase())) continue;
-    ins.run(eventId, t.text, t.points, t.once, pool.name, now()); n++;
+    ins.run(eventId, t.text, t.points, t.once, t.record, t.unit, pool.name, now()); n++;
   }
   return n;
 }

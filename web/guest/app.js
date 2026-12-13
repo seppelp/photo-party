@@ -1,10 +1,13 @@
 // Gäste-Seite: Anmeldung, Foto-Bingo, Upload-Warteschlange, Galerie, Rangliste.
-import { $, $$, api, applyTheme, esc, timeAgo, toast, wireDialogs } from '/shared/common.js';
+import { $, $$, api, applyTheme, esc, timeAgo, toast, wireDialogs, icon } from '/shared/common.js';
+
+const initial = (n) => [...String(n ?? '').trim()][0] ?? '🙂';
 
 const state = {
   event: null, settings: null, me: null,
   tab: 'bingo',
   hand: [],
+  records: [],
   gallery: { filter: 'all', photos: [], loading: false, end: false },
   lbIndex: -1,
 };
@@ -69,6 +72,7 @@ function startApp() {
   for (const b of $$('.seg-btn')) if (state.settings.visibility === 'own' && ['all', 'box'].includes(b.dataset.filter)) b.hidden = true;
   if (state.settings.visibility === 'own') { state.gallery.filter = 'mine'; for (const b of $$('.seg-btn')) b.classList.toggle('active', b.dataset.filter === 'mine'); }
   for (const el of $$('.me-name')) el.textContent = state.me.name;
+  for (const el of $$('.me-initial')) el.textContent = initial(state.me.name);
   const start = location.hash.slice(1);
   showTab(['bingo', 'share', 'gallery', 'ranking'].includes(start) ? start : 'bingo');
   loadHand();
@@ -78,7 +82,7 @@ function startApp() {
 
 function showTab(tab) {
   state.tab = tab;
-  for (const b of $$('.bottomnav button')) b.classList.toggle('active', b.dataset.tab === tab);
+  for (const b of $$('.bottomnav button')) { b.classList.toggle('active', b.dataset.tab === tab); if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   for (const t of $$('.tab')) t.hidden = t.id !== `tab-${tab}`;
   history.replaceState(null, '', `#${tab}`);
   window.scrollTo({ top: 0 });
@@ -95,8 +99,10 @@ async function loadHand() {
   try {
     const r = await api('/api/hand');
     state.hand = r.hand;
+    state.records = r.records ?? [];
     renderStats(r.stats);
     renderHand();
+    renderRecords();
   } catch (e) { if (e.status === 401) location.reload(); }
 }
 function renderStats(s) {
@@ -112,7 +118,7 @@ function renderHand() {
   const busy = new Set(queue.filter((q) => q.taskId && !['done', 'error'].includes(q.status)).map((q) => q.taskId));
   el.innerHTML = state.hand.map((t) => `
     <article class="task ${t.once ? 'once' : ''} ${busy.has(t.id) ? 'busy' : ''}" data-id="${t.id}">
-      <button class="icon-btn swap" title="Andere Aufgabe" aria-label="Andere Aufgabe">↻</button>
+      <button class="icon-btn swap" title="Andere Aufgabe" aria-label="Andere Aufgabe">${icon('refresh')}</button>
       <p class="task-text">${esc(t.text)}</p>
       <div class="task-meta">
         <span class="badge">${t.points} ${t.points === 1 ? 'Punkt' : 'Punkte'}</span>
@@ -120,10 +126,63 @@ function renderHand() {
         ${t.by ? `<span class="badge by">von ${esc(t.by)}</span>` : ''}
       </div>
       <div class="task-actions">
-        <button class="btn primary shoot" ${state.settings.uploadsClosed ? 'disabled' : ''}>${busy.has(t.id) ? '⏳ Wird hochgeladen …' : '📷 Foto machen'}</button>
+        <button class="btn primary shoot" ${state.settings.uploadsClosed ? 'disabled' : ''}>${busy.has(t.id) ? 'Wird hochgeladen …' : `${icon('camera')} Foto machen`}</button>
       </div>
     </article>`).join('');
 }
+const fmtVal = (v, unit) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
+function renderRecords() {
+  $('#records').hidden = !state.records.length;
+  const busy = new Set(queue.filter((q) => q.taskId && !['done', 'error'].includes(q.status)).map((q) => q.taskId));
+  $('#record-list').innerHTML = state.records.map((r) => `
+    <article class="record ${r.best?.mine ? 'mine' : ''}" data-id="${r.id}">
+      ${r.best ? `<img class="record-thumb" src="/img/thumb/${r.best.file}.webp" alt="" loading="lazy">` : '<div class="record-thumb blank">🏆</div>'}
+      <div class="record-body">
+        <p class="record-text">${esc(r.text)}</p>
+        <p class="record-best">${r.best
+          ? `${r.dir === 'min' ? 'Bisher niedrigster Wert' : 'Rekord'}: <b>${esc(fmtVal(r.best.value, r.unit))}</b> · ${r.best.mine ? 'du! 🎉' : esc(r.best.guest)}`
+          : 'Noch kein Rekord – sei die oder der Erste!'}</p>
+        <div class="record-meta"><span class="badge">${r.points} ${r.points === 1 ? 'Punkt' : 'Punkte'}</span></div>
+      </div>
+      <button class="btn primary small rec-shoot" ${state.settings.uploadsClosed || busy.has(r.id) ? 'disabled' : ''}>${busy.has(r.id) ? 'Lädt …' : `${icon('camera')} ${r.best ? 'Überbieten' : 'Mitmachen'}`}</button>
+    </article>`).join('');
+}
+$('#record-list').addEventListener('click', (e) => {
+  const card = e.target.closest('.record'); if (!card || !e.target.closest('.rec-shoot')) return;
+  taskInput.dataset.task = card.dataset.id; taskInput.click();
+});
+
+/* ---------- Upload-Dialog für Bingo und Rekorde: Vorschau, Wert, Kommentar ---------- */
+function openShootDialog(file, taskId) {
+  const t = state.hand.find((h) => h.id === taskId);
+  const r = state.records.find((x) => x.id === taskId);
+  const d = $('#shoot-dlg');
+  $('#shoot-title').textContent = (t ?? r)?.text ?? 'Foto hochladen';
+  const prev = $('#shoot-preview');
+  if (prev.src) URL.revokeObjectURL(prev.src);
+  prev.src = URL.createObjectURL(file);
+  $('#shoot-value-wrap').hidden = !r;
+  $('#shoot-value').required = !!r;
+  $('#shoot-value').value = '';
+  if (r) {
+    $('#shoot-unit').textContent = r.unit || '';
+    $('#shoot-value-label').textContent = r.dir === 'min' ? 'Wert (je niedriger, desto besser)' : 'Wert (je höher, desto besser)';
+    $('#shoot-record-hint').textContent = r.best ? `Aktuell: ${fmtVal(r.best.value, r.unit)} (${r.best.guest})` : 'Noch kein Rekord eingetragen.';
+  }
+  $('#shoot-comment').value = '';
+  $('#shoot-error').textContent = '';
+  d.showModal();
+  (r ? $('#shoot-value') : $('#shoot-comment')).focus();
+  $('#shoot-form').onsubmit = (e) => {
+    e.preventDefault();
+    const raw = $('#shoot-value').value.trim().replace(',', '.');
+    if (r && (raw === '' || !Number.isFinite(Number(raw)))) { $('#shoot-error').textContent = 'Bitte gib eine Zahl an.'; return; }
+    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null });
+    d.close();
+    renderHand(); renderRecords();
+  };
+}
+
 const taskInput = document.createElement('input');
 taskInput.type = 'file'; taskInput.accept = 'image/*'; taskInput.hidden = true;
 document.body.append(taskInput);
@@ -131,8 +190,7 @@ taskInput.addEventListener('change', () => {
   const f = taskInput.files?.[0]; const id = Number(taskInput.dataset.task);
   taskInput.value = '';
   if (!f || !id) return;
-  addToQueue([f], id);
-  renderHand();
+  openShootDialog(f, id);
 });
 $('#hand').addEventListener('click', async (e) => {
   const card = e.target.closest('.task'); if (!card) return;
@@ -176,11 +234,11 @@ const idb = (() => {
   };
 })();
 
-function addToQueue(files, taskId = null) {
+function addToQueue(files, taskId = null, extra = {}) {
   if (state.settings.uploadsClosed) { toast('Das Hochladen ist beendet'); return; }
   for (const file of files) {
     if (file.type && !file.type.startsWith('image/') && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name)) continue;
-    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
+    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
     queue.push(item);
     batchTotal++;
   }
@@ -193,7 +251,7 @@ async function restoreQueue() {
     queue.push({ ...s, file: null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(s.blob) });
     batchTotal++;
   }
-  if (saved?.length) { toast(`${saved.length} Foto(s) von vorhin werden noch hochgeladen …`); renderQueue(); pump(); renderHand(); }
+  if (saved?.length) { toast(`${saved.length} Foto(s) von vorhin werden noch hochgeladen …`); renderQueue(); pump(); renderHand(); renderRecords(); }
 }
 
 function pump() {
@@ -242,6 +300,8 @@ function send(item) {
     if (item.hash) x.setRequestHeader('X-Hash', item.hash);
     if (item.taken) x.setRequestHeader('X-Taken', String(item.taken));
     if (item.taskId) x.setRequestHeader('X-Task', String(item.taskId));
+    if (item.comment) x.setRequestHeader('X-Comment', encodeURIComponent(item.comment));
+    if (item.value !== null && item.value !== undefined) x.setRequestHeader('X-Value', String(item.value));
     x.timeout = 15 * 60 * 1000;
     x.upload.onprogress = (e) => { if (e.lengthComputable) { item.progress = e.loaded / e.total; renderQueueItem(item); updatePill(); } };
     x.onload = () => { let d = null; try { d = JSON.parse(x.responseText); } catch { /* leer */ } resolve({ status: x.status, data: d }); };
@@ -256,7 +316,7 @@ async function run(item) {
       item.status = 'prep'; renderQueueItem(item);
       item.hash = await sha256(item.file);
       item.blob = await prepare(item.file, state.settings.maxEdge || 3000);
-      if (item.taskId) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, hash: item.hash, taken: item.taken });
+      if (item.taskId) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
     }
   } catch (e) { return fail(item, e.message || 'Bild nicht lesbar'); }
   item.status = 'up'; item.progress = 0; renderQueueItem(item);
@@ -294,7 +354,7 @@ function fail(item, msg) {
   idb.del(item.id);
   renderQueueItem(item); updatePill();
   toast(`Upload fehlgeschlagen: ${msg}`, 5000);
-  if (item.taskId) renderHand();
+  if (item.taskId) { renderHand(); renderRecords(); }
 }
 
 const STATE_TEXT = { wait: 'wartet', prep: 'bereitet vor', up: 'lädt …', retry: 'Netz? neuer Versuch', done: '✓', error: 'Fehler' };
@@ -405,7 +465,10 @@ function openLightbox(i) {
   $('.lb-img').src = `/img/preview/${p.file}.webp`;
   $('.lb-guest').textContent = p.guest;
   $('.lb-time').textContent = timeAgo(p.at);
-  $('.lb-task').textContent = p.task ? `🎯 ${p.task}` : '';
+  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : '';
+  $('.lb-comment').textContent = p.comment ?? '';
+  $('.lb-edit').hidden = !p.mine;
+  $('.lb-edit span').textContent = p.comment ? 'Kommentar' : 'Kommentieren';
   const dl = $('.lb-dl');
   dl.hidden = !(state.settings.guestDownload || p.mine);
   dl.href = `/img/full/${p.file}.jpg?dl=1`;
@@ -431,6 +494,14 @@ lb.addEventListener('touchend', (e) => {
   const dx = e.changedTouches[0].clientX - touchX; touchX = null;
   if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
 });
+$('.lb-edit').addEventListener('click', () => {
+  const p = state.gallery.photos[state.lbIndex]; if (!p) return;
+  ask('Kommentar zum Foto', p.comment ?? '', 'z. B. „Der beste Moment des Abends!“', async (comment) => {
+    const r = await api(`/api/photos/${p.id}`, { method: 'PATCH', json: { comment } });
+    Object.assign(p, r.photo);
+    openLightbox(state.lbIndex);
+  });
+});
 $('.lb-del').addEventListener('click', async () => {
   const p = state.gallery.photos[state.lbIndex];
   if (!p || !confirm('Dieses Foto wirklich löschen?')) return;
@@ -453,6 +524,12 @@ function connectStream() {
   const es = new EventSource('/api/stream');
   es.addEventListener('photo', (e) => { const p = JSON.parse(e.data); if (state.settings.visibility === 'all') addToGallery({ ...p, mine: p.guest_id === state.me.id }); });
   es.addEventListener('removed', (e) => removeFromGallery(JSON.parse(e.data).id));
+  es.addEventListener('updated', (e) => {
+    const u = JSON.parse(e.data); const i = state.gallery.photos.findIndex((x) => x.id === u.id);
+    if (i < 0) return;
+    Object.assign(state.gallery.photos[i], { comment: u.comment, value: u.value, unit: u.unit, record: u.record, task: u.task });
+    if (!lb.hidden && state.lbIndex === i) openLightbox(i);
+  });
   es.addEventListener('tasks', refreshHandSoon);
   es.addEventListener('leaderboard', () => { if (state.tab === 'ranking') loadRanking(); });
   es.addEventListener('event', async () => { try { const d = await api('/api/event'); setEvent(d); } catch { /* egal */ } });
@@ -464,6 +541,9 @@ $('#invite-btn').addEventListener('click', async () => {
   $('#menu').close();
   $('#invite-qr').innerHTML = await (await fetch('/api/qr.svg', { headers: { 'X-Party': '1' } })).text();
   $('#invite-url').textContent = location.host;
+  $('#copy-link').onclick = async () => {
+    try { await navigator.clipboard.writeText(`${location.origin}/`); toast('Link kopiert'); } catch { toast(location.host); }
+  };
   $('#invite').showModal();
 });
 $('#rename-btn').addEventListener('click', () => {
@@ -472,6 +552,7 @@ $('#rename-btn').addEventListener('click', () => {
     const r = await api('/api/me', { method: 'POST', json: { name } });
     state.me = r.guest; localStorage.setItem('party-name', r.guest.name);
     for (const el of $$('.me-name')) el.textContent = r.guest.name;
+    for (const el of $$('.me-initial')) el.textContent = initial(r.guest.name);
     toast('Name geändert');
   });
 });

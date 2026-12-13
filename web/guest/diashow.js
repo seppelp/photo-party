@@ -14,7 +14,7 @@ async function init() {
   document.title = `Diashow · ${d.event.title}`;
   for (const el of $$('.ev-title')) el.textContent = d.event.title;
   for (const el of $$('.ev-sub')) el.textContent = [d.event.subtitle, d.event.date].filter(Boolean).join(' · ');
-  $('#host').textContent = location.host;
+  $('#host').innerHTML = esc(location.host).replace(/\./g, '.<wbr>'); // Umbruch nur an Punkten
   $('#qr').innerHTML = await (await fetch('/api/qr.svg', { headers: { 'X-Party': '1' } })).text();
   const pw = await api('/api/password').catch(() => null);
   $('#pw').textContent = pw?.password ?? '';
@@ -60,7 +60,9 @@ function show(item) {
     front = back;
     const cap = $('.caption'); cap.hidden = false;
     $('.cap-guest').textContent = item.p.source === 'box' ? '📸 Fotobox' : item.p.guest;
-    $('.cap-task').textContent = item.p.task ? `🎯 ${item.p.task}` : '';
+    const val = item.p.record && item.p.value !== null ? ` · ${String(Math.round(item.p.value * 100) / 100).replace('.', ',')}${item.p.unit ? ' ' + item.p.unit : ''}` : '';
+    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : '';
+    $('.cap-comment').textContent = item.p.comment ? `„${item.p.comment}“` : '';
     $('.cap-new').hidden = !item.isNew;
   };
   img.src = `/img/preview/${item.p.file}.webp`;
@@ -92,6 +94,7 @@ function connect() {
     photos = photos.filter((p) => p.id !== id);
     if (current?.id === id) next();
   });
+  es.addEventListener('updated', (e) => { const u = JSON.parse(e.data); const p = photos.find((x) => x.id === u.id); if (p) Object.assign(p, u); });
   es.addEventListener('leaderboard', async () => { const r = await api('/api/leaderboard').catch(() => null); if (r) renderBoard(r.leaderboard.slice(0, 5)); });
   es.addEventListener('event', () => location.reload());
 }

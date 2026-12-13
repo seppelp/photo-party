@@ -10,7 +10,7 @@ const DONE_ONCE = `SELECT DISTINCT p.task_id FROM photos p JOIN tasks t ON t.id 
   WHERE t.event_id = ? AND t.once = 1 AND p.hidden = 0 AND p.approved = 1`;
 
 function candidates(ev: EventRow, g: Guest, includeSkipped: boolean): number[] {
-  return (db.prepare(`SELECT id FROM tasks WHERE event_id = ? AND hidden = 0
+  return (db.prepare(`SELECT id FROM tasks WHERE event_id = ? AND hidden = 0 AND record IS NULL
       AND id NOT IN (${DONE_BY_GUEST})
       AND id NOT IN (${DONE_ONCE})
       AND id NOT IN (SELECT task_id FROM hand WHERE guest_id = ?)
@@ -26,7 +26,7 @@ function shuffle<T>(a: T[]): T[] {
 /** Räumt ungültige Karten ab (versteckt, von anderen erledigt, selbst erledigt) und füllt bis zur Handgröße auf. */
 export function hand(ev: EventRow, g: Guest): HandTask[] {
   db.prepare(`DELETE FROM hand WHERE guest_id = ? AND (
-      task_id IN (SELECT id FROM tasks WHERE hidden = 1 OR event_id <> ?)
+      task_id IN (SELECT id FROM tasks WHERE hidden = 1 OR event_id <> ? OR record IS NOT NULL)
       OR task_id IN (${DONE_BY_GUEST})
       OR task_id IN (${DONE_ONCE}))`).run(g.id, ev.id, g.id, ev.id);
   const have = (db.prepare('SELECT COUNT(*) AS n FROM hand WHERE guest_id = ?').get(g.id) as any).n as number;
@@ -62,10 +62,10 @@ export function swap(ev: EventRow, g: Guest, taskId: number): HandTask[] {
 }
 
 /** Darf der Gast ein Foto zu dieser Aufgabe hochladen? Liefert die Aufgabe oder einen Fehlertext. */
-export function checkTaskForUpload(ev: EventRow, g: Guest, taskId: number): { id: number; text: string; once: number } | string {
-  const t = db.prepare('SELECT id, text, once, hidden FROM tasks WHERE id = ? AND event_id = ?').get(taskId, ev.id) as any;
+export function checkTaskForUpload(ev: EventRow, g: Guest, taskId: number): { id: number; text: string; once: number; record: string | null; unit: string } | string {
+  const t = db.prepare('SELECT id, text, once, hidden, record, unit FROM tasks WHERE id = ? AND event_id = ?').get(taskId, ev.id) as any;
   if (!t || t.hidden) return 'Diese Aufgabe gibt es nicht mehr';
-  if (t.once && db.prepare(`SELECT 1 FROM photos WHERE task_id = ? AND hidden = 0 AND approved = 1 AND guest_id IS NOT ? LIMIT 1`).get(taskId, g.id))
+  if (!t.record && t.once && db.prepare(`SELECT 1 FROM photos WHERE task_id = ? AND hidden = 0 AND approved = 1 AND guest_id IS NOT ? LIMIT 1`).get(taskId, g.id))
     return 'Zu spät – diese Aufgabe hat schon jemand anderes erledigt. Das Foto landet trotzdem in der Galerie.';
   return t;
 }
@@ -82,20 +82,48 @@ export function guestTask(ev: EventRow, g: Guest, text: unknown): { id: number }
   return { id: Number(r.lastInsertRowid) };
 }
 
-/** Rangliste: Punkte = Summe der Punkte aller erledigten Aufgaben (je Aufgabe einmal). */
+/** Wertende Paare (Gast, Aufgabe): normale Aufgaben je Gast einmal; bei Rekorden nur der Rekordhalter
+ *  (bester Wert, bei Gleichstand der Frühere). Fällt ein Rekordfoto weg (ausgeblendet), rückt der Zweitbeste nach. */
+const SCORED = `
+  SELECT DISTINCT p.guest_id, p.task_id FROM photos p JOIN tasks t ON t.id = p.task_id
+   WHERE p.event_id = $ev AND t.record IS NULL AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL
+  UNION
+  SELECT guest_id, task_id FROM (
+    SELECT p.guest_id, p.task_id, ROW_NUMBER() OVER (PARTITION BY p.task_id ORDER BY
+      CASE WHEN t.record = 'min' THEN p.value END ASC, CASE WHEN t.record = 'max' THEN p.value END DESC, p.id) AS rn
+    FROM photos p JOIN tasks t ON t.id = p.task_id JOIN guests gg ON gg.id = p.guest_id
+    WHERE p.event_id = $ev AND t.record IS NOT NULL AND p.value IS NOT NULL AND p.hidden = 0 AND p.approved = 1 AND gg.blocked = 0
+  ) WHERE rn = 1`;
+
+/** Rangliste: Punkte = Summe der Punkte aller erledigten Aufgaben (je Aufgabe einmal) plus gehaltene Rekorde. */
 export function leaderboard(ev: EventRow, limit = 20) {
-  return db.prepare(`SELECT g.id, g.name, SUM(t.points) AS points, COUNT(*) AS tasks FROM (
-      SELECT DISTINCT p.guest_id, p.task_id FROM photos p
-      WHERE p.event_id = ? AND p.task_id IS NOT NULL AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL
-    ) d JOIN guests g ON g.id = d.guest_id JOIN tasks t ON t.id = d.task_id
+  return db.prepare(`SELECT g.id, g.name, SUM(t.points) AS points, COUNT(*) AS tasks FROM (${SCORED}) d
+    JOIN guests g ON g.id = d.guest_id JOIN tasks t ON t.id = d.task_id
     WHERE g.blocked = 0
-    GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT ?`).all(ev.id, limit);
+    GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT $limit`).all({ ev: ev.id, limit });
 }
 
 export function guestStats(ev: EventRow, g: Guest) {
   const s = db.prepare(`SELECT COUNT(*) AS photos FROM photos WHERE guest_id = ?`).get(g.id) as any;
-  const p = db.prepare(`SELECT COALESCE(SUM(t.points), 0) AS points, COUNT(*) AS tasks FROM (
-      SELECT DISTINCT task_id FROM photos WHERE guest_id = ? AND task_id IS NOT NULL AND hidden = 0 AND approved = 1
-    ) d JOIN tasks t ON t.id = d.task_id`).get(g.id) as any;
+  const p = db.prepare(`SELECT COALESCE(SUM(t.points), 0) AS points, COUNT(*) AS tasks FROM (${SCORED}) d
+    JOIN tasks t ON t.id = d.task_id WHERE d.guest_id = $g`).get({ ev: ev.id, g: g.id }) as any;
   return { photos: s.photos, points: p.points, tasks: p.tasks };
+}
+
+/** Bestes Rekordfoto einer Aufgabe (oder null). */
+export function recordBest(taskId: number, dir: string): any {
+  return db.prepare(`SELECT p.id, p.value, p.file, p.guest_id, g.name AS guest, p.comment FROM photos p
+    JOIN guests g ON g.id = p.guest_id
+    WHERE p.task_id = ? AND p.hidden = 0 AND p.approved = 1 AND p.value IS NOT NULL AND g.blocked = 0
+    ORDER BY p.value ${dir === 'min' ? 'ASC' : 'DESC'}, p.id ASC LIMIT 1`).get(taskId) ?? null;
+}
+
+/** Alle Rekord-Aufgaben der Feier mit aktuellem Rekord (für die „Rekord-Jagd“). */
+export function records(ev: EventRow, g: Guest | null) {
+  return (db.prepare(`SELECT id, text, points, record, unit FROM tasks WHERE event_id = ? AND hidden = 0 AND record IS NOT NULL ORDER BY id`).all(ev.id) as any[])
+    .map((t) => {
+      const b = recordBest(t.id, t.record);
+      return { id: t.id, text: t.text, points: t.points, dir: t.record, unit: t.unit,
+        best: b ? { value: b.value, guest: b.guest, file: b.file, mine: !!g && b.guest_id === g.id, comment: b.comment } : null };
+    });
 }

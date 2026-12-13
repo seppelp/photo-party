@@ -8,9 +8,9 @@ body { background: #ddd; margin: 0; }
 .sheet { width: 210mm; height: 297mm; margin: 10mm auto; background: #fff; display: grid; box-shadow: 0 4px 20px rgba(0,0,0,.2); overflow: hidden; page-break-after: always; break-after: page; }
 .sheet.cards { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 .sheet.poster { grid-template-columns: 1fr; }
-.kcard { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10mm 9mm; background: var(--bg); color: var(--text); border: .2mm dashed #bbb; }
-.kcard::before { content: ''; position: absolute; inset: 5mm; border: .6mm solid var(--accent); border-radius: 4mm; pointer-events: none; }
-.kcard h1 { font-size: 26pt; margin: 0 0 1mm; color: var(--primary); }
+.kcard { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10mm 9mm; background: var(--party-bg); color: var(--party-text); border: .2mm dashed #bbb; }
+.kcard::before { content: ''; position: absolute; inset: 5mm; border: .6mm solid var(--party-accent); border-radius: 4mm; pointer-events: none; }
+.kcard h1 { font-size: 26pt; margin: 0 0 1mm; color: var(--party-primary); }
 .kcard .sub { font-size: 11pt; margin: 0 0 4mm; opacity: .8; }
 .kcard .head { font-size: 13pt; font-weight: 600; margin: 0 0 4mm; }
 .kcard .qr { width: 44mm; background: #fff; padding: 2mm; border-radius: 3mm; }

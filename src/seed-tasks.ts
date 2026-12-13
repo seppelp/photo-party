@@ -1,7 +1,20 @@
 // Start-Bibliothek für das Foto-Bingo. Wird nur beim allerersten Start in die Datenbank geschrieben;
 // danach pflegt man die Pools in der Verwaltung. once = „gibt es nur einmal“: wer sie zuerst erledigt, hat sie.
-export interface SeedTask { text: string; points?: number; once?: boolean }
+// record = Rekord-Aufgabe: Gäste geben einen Wert an (z. B. Alter); wer den höchsten (max) bzw. niedrigsten (min)
+// Wert einreicht, hält den Rekord und bekommt die Punkte – überbieten ist jederzeit erlaubt.
+export interface SeedTask { text: string; points?: number; once?: boolean; record?: 'max' | 'min'; unit?: string }
 export interface SeedPool { name: string; description: string; tasks: SeedTask[] }
+
+/** Für bestehende Datenbanken: frühere „nur einmal“-Aufgaben, die jetzt Rekorde sind, und neue Rekord-Vorlagen. */
+export const RECORD_UPGRADES: { pool: string; text: string; points: number; record: 'max' | 'min'; unit: string }[] = [
+  { pool: 'Hochzeit', text: 'Das am längsten verheiratete Paar der Feier', points: 3, record: 'max', unit: 'Jahre' },
+  { pool: 'Hochzeit', text: 'Wer kennt das Brautpaar am längsten?', points: 2, record: 'max', unit: 'Jahre' },
+  { pool: 'Hochzeit', text: 'Das jüngste Kind auf der Feier', points: 2, record: 'min', unit: 'Monate' },
+  { pool: 'Hochzeit', text: 'Der älteste Gast der Feier', points: 2, record: 'max', unit: 'Jahre' },
+  { pool: 'Hochzeit', text: 'Die weiteste Anreise zur Hochzeit', points: 2, record: 'max', unit: 'km' },
+  { pool: 'Geburtstag', text: 'Jemand, der das Geburtstagskind am längsten kennt', points: 2, record: 'max', unit: 'Jahre' },
+  { pool: 'Firmenfeier', text: 'Die längste Betriebszugehörigkeit', points: 2, record: 'max', unit: 'Jahre' },
+];
 
 export const SEED_POOLS: SeedPool[] = [
   {
@@ -19,7 +32,8 @@ export const SEED_POOLS: SeedPool[] = [
       { text: 'Das Brautpaar von hinten' },
       { text: 'Der erste Tanz des Brautpaars', points: 3, once: true },
       { text: 'Der Anschnitt der Hochzeitstorte', points: 3, once: true },
-      { text: 'Das am längsten verheiratete Paar der Feier', points: 3, once: true },
+      { text: 'Das am längsten verheiratete Paar der Feier', points: 3, record: 'max', unit: 'Jahre' },
+      { text: 'Wer kennt das Brautpaar am längsten?', points: 2, record: 'max', unit: 'Jahre' },
       { text: 'Jemand, der das Brautpaar schon über 20 Jahre kennt', points: 2 },
       { text: 'Jemand, den du heute zum ersten Mal getroffen hast' },
       { text: 'Zwei Generationen auf einem Bild' },
@@ -35,8 +49,9 @@ export const SEED_POOLS: SeedPool[] = [
       { text: 'Das Buffet, bevor es geplündert wird' },
       { text: 'Der Tisch, an dem am meisten gelacht wird' },
       { text: 'Ein Gruppenfoto mit mindestens 10 Personen', points: 2 },
-      { text: 'Das jüngste Kind auf der Feier', points: 2, once: true },
-      { text: 'Der älteste Gast der Feier', points: 2, once: true },
+      { text: 'Das jüngste Kind auf der Feier', points: 2, record: 'min', unit: 'Monate' },
+      { text: 'Der älteste Gast der Feier', points: 2, record: 'max', unit: 'Jahre' },
+      { text: 'Die weiteste Anreise zur Hochzeit', points: 2, record: 'max', unit: 'km' },
       { text: 'Die Eltern des Brautpaars lachen' },
       { text: 'Jemand tanzt barfuß' },
       { text: 'Die beste Tanzbewegung des Abends', points: 2 },
@@ -82,7 +97,7 @@ export const SEED_POOLS: SeedPool[] = [
       { text: 'Ein Selfie mit dem Geburtstagskind', points: 2 },
       { text: 'Das Geburtstagskind pustet die Kerzen aus', points: 3, once: true },
       { text: 'Der Geschenketisch' },
-      { text: 'Jemand, der das Geburtstagskind am längsten kennt', points: 2, once: true },
+      { text: 'Jemand, der das Geburtstagskind am längsten kennt', points: 2, record: 'max', unit: 'Jahre' },
       { text: 'Ein Ständchen in voller Lautstärke' },
       { text: 'Das Geburtstagskind beim Lachen' },
       { text: 'Stellt ein Kinderfoto des Geburtstagskinds nach', points: 3 },
@@ -100,6 +115,7 @@ export const SEED_POOLS: SeedPool[] = [
       { text: 'Stellt euer Firmenlogo mit Körpern nach', points: 3 },
       { text: 'Der beste Tischnachbar des Abends' },
       { text: 'Ein Foto mit jemandem, mit dem du sonst nur mailst', points: 2 },
+      { text: 'Die längste Betriebszugehörigkeit', points: 2, record: 'max', unit: 'Jahre' },
     ],
   },
 ];

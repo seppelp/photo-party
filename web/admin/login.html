@@ -1,23 +1,34 @@
 <!doctype html>
 <html lang="de">
 <head>
+  <script src="/shared/theme.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#fbfbfa">
   <title>Anmelden · Photo Party</title>
   <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/shared/base.css">
   <link rel="stylesheet" href="/admin.css">
 </head>
-<body class="font-modern login-page">
-  <form class="card login-box" id="f">
-    <h1>🎉 Photo Party</h1>
+<body class="admin login-page">
+  <form class="login-box" id="f">
+    <span class="brand-mark lg"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg></span>
+    <h1>Photo Party</h1>
     <p class="muted">Verwaltung</p>
     <label>Benutzer <input name="user" autocomplete="username" required autofocus></label>
     <label>Passwort <input name="password" type="password" autocomplete="current-password" required></label>
     <button class="btn primary block" type="submit">Anmelden</button>
     <p class="form-error" id="e"></p>
   </form>
+  <div class="login-foot">
+    <div class="segmented theme-toggle icon-only" role="radiogroup" aria-label="Darstellung">
+      <button type="button" role="radio" data-theme-set="light" aria-label="Hell"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-sun"/></svg></button>
+      <button type="button" role="radio" data-theme-set="dark" aria-label="Dunkel"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-moon"/></svg></button>
+      <button type="button" role="radio" data-theme-set="auto" aria-label="Automatisch"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-auto"/></svg></button>
+    </div>
+    <span>Selbst gehostet · keine Tracker</span>
+  </div>
   <script src="/login.js" type="module"></script>
 </body>
 </html>

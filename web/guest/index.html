@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="de">
 <head>
+  <script src="/shared/theme.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#7a5c4f">
+  <meta name="theme-color" content="#faf7f2">
   <title>Feier</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/shared/icon.svg" type="image/svg+xml">
@@ -16,13 +17,18 @@
   <section id="login" class="view" hidden>
     <header class="hero">
       <div class="hero-img"></div>
+      <button class="icon-btn hero-theme" data-theme-cycle aria-label="Darstellung wechseln">
+        <svg class="i t-light" aria-hidden="true"><use href="/shared/icons.svg#i-sun"/></svg>
+        <svg class="i t-dark" aria-hidden="true"><use href="/shared/icons.svg#i-moon"/></svg>
+        <svg class="i t-auto" aria-hidden="true"><use href="/shared/icons.svg#i-auto"/></svg>
+      </button>
       <div class="hero-text">
         <p class="kicker">Willkommen zur Feier</p>
         <h1 class="ev-title"></h1>
         <p class="ev-sub"></p>
       </div>
     </header>
-    <div class="card login-card">
+    <div class="login-card">
       <p class="ev-welcome"></p>
       <form id="login-form" autocomplete="off">
         <label>Passwort
@@ -34,7 +40,7 @@
         <button class="btn primary big block" type="submit">Los geht's 🎉</button>
         <p class="form-error" id="login-error" role="alert"></p>
       </form>
-      <p class="hint">Dein Name erscheint bei deinen Fotos und in der Rangliste des Foto-Bingos.</p>
+      <p class="hint center">Dein Name erscheint bei deinen Fotos und in der Rangliste des Foto-Bingos.</p>
     </div>
   </section>
 
@@ -42,7 +48,7 @@
   <section id="app" class="view" hidden>
     <header class="topbar">
       <div class="topbar-title"><span class="ev-title"></span><small class="ev-sub"></small></div>
-      <button class="icon-btn" id="menu-btn" aria-label="Menü">☰</button>
+      <button class="avatar-btn" id="menu-btn" aria-label="Menü"><span class="avatar me-initial"></span></button>
     </header>
 
     <main>
@@ -50,13 +56,18 @@
       <div id="tab-bingo" class="tab">
         <div class="intro">
           <h2>Foto-Bingo</h2>
-          <p class="muted">Erledige Aufgaben mit einem Foto und sammle Punkte. Erledigt? Du bekommst sofort eine neue.</p>
+          <p>Löse Aufgaben mit einem Foto und sammle Punkte.</p>
           <p class="stats" id="my-stats"></p>
         </div>
+        <section id="records" class="records" hidden>
+          <h3 class="section-title">🏆 Rekord-Jagd <small>Überbieten erlaubt – der beste Wert holt die Punkte.</small></h3>
+          <div id="record-list" class="record-list"></div>
+        </section>
+        <h3 class="section-title" id="hand-title">🎯 Deine Aufgaben</h3>
         <div id="hand" class="hand"></div>
-        <div class="row center gap">
-          <button class="btn" id="reroll-btn">🔀 Alle neu mischen</button>
-          <button class="btn" id="newtask-btn">✍️ Eigene Aufgabe</button>
+        <div class="row center gap hand-actions">
+          <button class="btn" id="reroll-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-refresh"/></svg>Alle neu mischen</button>
+          <button class="btn" id="newtask-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-pencil"/></svg>Eigene Aufgabe</button>
         </div>
       </div>
 
@@ -64,12 +75,12 @@
       <div id="tab-share" class="tab" hidden>
         <div class="intro">
           <h2>Fotos teilen</h2>
-          <p class="muted">Wähle so viele Bilder aus, wie du magst – auch alle auf einmal. Lass die Seite offen, bis alles hochgeladen ist. Doppelte Bilder werden erkannt.</p>
+          <p>So viele du magst – Doppelte erkennen wir. Lass die Seite offen, bis alles oben ist.</p>
         </div>
         <label class="dropzone" id="dropzone">
-          <input type="file" id="multi-input" accept="image/*" multiple hidden>
-          <span class="dz-icon">📷</span>
-          <span class="dz-text"><b>Fotos auswählen</b><br><small>oder hierher ziehen</small></span>
+          <input type="file" id="multi-input" class="visually-hidden" accept="image/*" multiple>
+          <span class="dz-icon"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg></span>
+          <span class="dz-text"><b>Fotos auswählen</b><small class="dz-drag">oder hierher ziehen</small></span>
         </label>
         <p class="closed-note" id="closed-note" hidden>Das Hochladen ist für diese Feier beendet. Die Galerie kannst du weiter ansehen.</p>
         <div id="queue-list" class="queue-list"></div>
@@ -77,23 +88,23 @@
 
       <!-- Galerie -->
       <div id="tab-gallery" class="tab" hidden>
-        <div class="row between gallery-head">
-          <div class="seg" role="tablist">
+        <div class="gallery-head">
+          <div class="seg" role="tablist" aria-label="Filter">
             <button class="seg-btn active" data-filter="all">Alle</button>
-            <button class="seg-btn" data-filter="bingo">🎯 Bingo <small></small></button>
-            <button class="seg-btn" data-filter="shared">📷 Geteilt <small></small></button>
-            <button class="seg-btn" data-filter="box">📸 Fotobox <small></small></button>
+            <button class="seg-btn" data-filter="bingo">Bingo <small></small></button>
+            <button class="seg-btn" data-filter="shared">Geteilt <small></small></button>
+            <button class="seg-btn" data-filter="box">Fotobox <small></small></button>
             <button class="seg-btn" data-filter="mine">Meine <small></small></button>
           </div>
         </div>
-        <p class="hint" id="own-only-hint" hidden>Bei dieser Feier siehst du nur deine eigenen Bilder.</p>
+        <p class="hint own-only" id="own-only-hint" hidden><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-eye"/></svg> Bei dieser Feier siehst du nur deine eigenen Bilder.</p>
         <div id="grid" class="grid"></div>
         <div id="grid-end" class="grid-end"></div>
       </div>
 
       <!-- Rangliste -->
       <div id="tab-ranking" class="tab" hidden>
-        <div class="intro"><h2>Rangliste 🏆</h2><p class="muted">Punkte für erledigte Bingo-Aufgaben.</p></div>
+        <div class="intro"><h2>Rangliste</h2><p>Punkte für erledigte Aufgaben und gehaltene Rekorde.</p></div>
         <ol id="ranking" class="ranking"></ol>
       </div>
     </main>
@@ -103,38 +114,69 @@
       <span class="pill-text"></span>
     </div>
 
-    <nav class="bottomnav">
-      <button data-tab="bingo" class="active"><span>🎯</span>Bingo</button>
-      <button data-tab="share"><span>➕</span>Teilen</button>
-      <button data-tab="gallery"><span>🖼️</span>Galerie</button>
-      <button data-tab="ranking" id="nav-ranking"><span>🏆</span>Rangliste</button>
+    <nav class="bottomnav" aria-label="Bereiche">
+      <button data-tab="bingo" class="active"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-bingo"/></svg>Bingo</button>
+      <button data-tab="share"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-share"/></svg>Teilen</button>
+      <button data-tab="gallery"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-gallery"/></svg>Galerie</button>
+      <button data-tab="ranking" id="nav-ranking"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-trophy"/></svg>Rangliste</button>
     </nav>
   </section>
 
   <!-- Menü -->
   <dialog id="menu" class="sheet">
-    <h3>Hallo <span class="me-name"></span>!</h3>
-    <button class="btn block" id="invite-btn">📲 Andere einladen (QR-Code)</button>
-    <button class="btn block" id="rename-btn">✏️ Namen ändern</button>
-    <a class="btn block" href="/diashow" target="_blank" rel="noopener">📺 Diashow öffnen</a>
-    <button class="btn block ghost" id="logout-btn">Abmelden</button>
+    <div class="sheet-head"><span class="avatar lg me-initial"></span>
+      <div><h3>Hallo <span class="me-name"></span>!</h3><p class="muted small ev-title"></p></div></div>
+    <div class="list-group">
+      <button class="list-row" id="invite-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-qr"/></svg>Andere einladen<span class="row-hint">QR-Code</span></button>
+      <button class="list-row" id="rename-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-pencil"/></svg>Namen ändern</button>
+      <a class="list-row" href="/diashow" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-slideshow"/></svg>Diashow öffnen<span class="row-hint">für Beamer &amp; TV</span></a>
+    </div>
+    <p class="list-label">Darstellung</p>
+    <div class="segmented theme-toggle full" role="radiogroup" aria-label="Darstellung">
+      <button type="button" role="radio" data-theme-set="light"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-sun"/></svg>Hell</button>
+      <button type="button" role="radio" data-theme-set="dark"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-moon"/></svg>Dunkel</button>
+      <button type="button" role="radio" data-theme-set="auto"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-auto"/></svg>Auto</button>
+    </div>
+    <div class="list-group"><button class="list-row danger" id="logout-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-logout"/></svg>Abmelden</button></div>
     <button class="btn block ghost" data-close>Schließen</button>
   </dialog>
 
   <dialog id="invite" class="sheet">
     <h3>Scannen &amp; mitmachen</h3>
     <div class="qr" id="invite-qr"></div>
-    <p class="center"><b id="invite-url"></b></p>
-    <button class="btn block" data-close>Schließen</button>
+    <p class="invite-url" id="invite-url"></p>
+    <div class="row end">
+      <button class="btn" id="copy-link"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-copy"/></svg>Link kopieren</button>
+      <button class="btn primary" data-close>Fertig</button>
+    </div>
+  </dialog>
+
+  <dialog id="shoot-dlg" class="sheet">
+    <form id="shoot-form">
+      <h3 id="shoot-title"></h3>
+      <img id="shoot-preview" class="shoot-preview" alt="">
+      <label id="shoot-value-wrap" hidden><span id="shoot-value-label">Wert</span>
+        <div class="value-row"><input id="shoot-value" type="number" inputmode="decimal" step="any" min="0"><span id="shoot-unit" class="unit"></span></div>
+        <small class="hint" id="shoot-record-hint"></small>
+      </label>
+      <label>Kommentar <span class="hint">(optional)</span>
+        <textarea id="shoot-comment" rows="2" maxlength="280" placeholder="z. B. „Opa Karl mit 92 Jahren ❤️“"></textarea>
+      </label>
+      <p class="form-error" id="shoot-error"></p>
+      <div class="row end">
+        <button type="button" class="btn" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-share"/></svg>Hochladen</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="prompt" class="sheet">
     <h3 id="prompt-title"></h3>
     <form id="prompt-form">
-      <textarea id="prompt-input" rows="3" maxlength="200"></textarea>
+      <textarea id="prompt-input" rows="3" maxlength="280"></textarea>
       <p class="form-error" id="prompt-error"></p>
-      <div class="row gap end">
-        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+      <div class="row end">
+        <button type="button" class="btn" data-close>Abbrechen</button>
         <button type="submit" class="btn primary" id="prompt-ok">Speichern</button>
       </div>
     </form>
@@ -142,15 +184,16 @@
 
   <!-- Großansicht -->
   <div id="lightbox" class="lightbox" hidden>
-    <button class="lb-close" aria-label="Schließen">✕</button>
-    <button class="lb-prev" aria-label="Vorheriges">‹</button>
+    <button class="lb-close" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-x"/></svg></button>
+    <button class="lb-prev" aria-label="Vorheriges"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-chevron-left"/></svg></button>
     <img class="lb-img" alt="">
-    <button class="lb-next" aria-label="Nächstes">›</button>
+    <button class="lb-next" aria-label="Nächstes"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-chevron-right"/></svg></button>
     <div class="lb-info">
-      <div><b class="lb-guest"></b> <span class="lb-time muted"></span><div class="lb-task"></div></div>
+      <div class="lb-text"><b class="lb-guest"></b> <span class="lb-time muted"></span><div class="lb-task"></div><div class="lb-comment"></div></div>
       <div class="lb-actions">
-        <a class="btn small lb-dl" download>⬇︎ Laden</a>
-        <button class="btn small danger lb-del">Löschen</button>
+        <button class="btn small lb-edit"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-pencil"/></svg><span>Kommentar</span></button>
+        <a class="btn small lb-dl" download><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-download"/></svg>Laden</a>
+        <button class="btn small danger lb-del"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-trash"/></svg>Löschen</button>
       </div>
     </div>
   </div>

@@ -10,9 +10,10 @@
 
 **For guests**
 - One easy-to-type subdomain per party (`lisa-tim.party.example.com`) with a password; the QR code on the table cards already contains it – scan, enter your name, done
-- **Photo bingo:** each guest sees 3–5 tasks (configurable). Complete one with a photo to earn points and get a new one right away. Swap single tasks or reshuffle all of them. Tasks marked *only once* disappear for everybody as soon as someone completes them. Guests can add their own tasks. Leaderboard included.
+- **Photo bingo:** each guest sees 3–5 tasks (configurable). Complete one with a photo to earn points and get a new one right away. Swap single tasks or reshuffle all of them. Tasks marked *only once* disappear for everybody as soon as someone completes them. Guests can add their own tasks. **Record tasks** (oldest guest, longest marriage, furthest journey …): guests enter a value, the best value holds the record and the points – beating it is always allowed. Leaderboard with podium.
 - **Bulk upload:** select hundreds of photos at once. Upload queue with progress, 2 in parallel, automatic retry when the network drops, duplicate detection (SHA-256), screen stays on. Bingo photos are cached in the browser (IndexedDB) and survive a reload.
 - Photos are resized in the browser (default 3000 px, ~1–2 MB). The server strips **all metadata incl. GPS** and creates preview sizes.
+- Optional **comment** per photo (editable later)
 - Gallery with filters **All · Bingo · Shared · Photo booth · Mine**, full-screen view with swipe, download, delete your own photos, live updates
 - **Live slideshow** for projector/TV with QR code, password and top 5 leaderboard; new photos are shown first
 
@@ -24,6 +25,8 @@
 - **Printable table cards** (4× A6 on A4) and a poster (A4) with QR code
 - **Host accounts per party** (e.g. for the couple): they only see their own party and can moderate, edit tasks/texts/design and download the ZIP – but not change the address or guest password
 - **Photo booth sync:** if your photo booth already uploads to a web gallery (e.g. [Photobooth](https://photoboothproject.github.io/) via FTP), Photo Party imports new pictures every minute – no second upload from the booth. Alternatively the booth can POST directly to the API.
+
+- **Modern UI with dark mode** (light/dark/auto) for guests and admin; party colors are adjusted automatically per mode so everything stays readable
 
 ## Tech
 

@@ -67,7 +67,15 @@ export function removeFiles(eventId: number, file: string): void {
   for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
 }
 
-export interface PhotoInput { guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null }
+export interface PhotoInput { guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null }
+
+/** Kommentar eines Gastes: Steuerzeichen raus, Leerraum zusammenfassen, max. 280 Zeichen; leer = null. */
+export const COMMENT_MAX = 280;
+export function cleanComment(c: unknown): string | null {
+  if (typeof c !== 'string') return null;
+  const s = c.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, COMMENT_MAX);
+  return s || null;
+}
 export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Promise<{ id: number; duplicate: boolean }> {
   if (inp.hash) {
     const dup = db.prepare('SELECT id FROM photos WHERE event_id = ? AND hash = ?').get(ev.id, inp.hash) as any;
@@ -77,9 +85,10 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
   const r = await renderImage(buf, ev.id, ev.settings.maxEdge, inp.taskId || inp.source === 'box' ? 1 : 0);
   const approved = inp.source === 'guest' && ev.settings.premoderate ? 0 : 1;
   try {
-    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      ev.id, inp.guest?.id ?? null, inp.source, inp.taskId, r.file, r.width, r.height, r.bytes, inp.takenAt, now(), approved, inp.hash, inp.origin ?? null);
+    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin, comment, value)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      ev.id, inp.guest?.id ?? null, inp.source, inp.taskId, r.file, r.width, r.height, r.bytes, inp.takenAt, now(), approved, inp.hash, inp.origin ?? null,
+      inp.comment ?? null, inp.value ?? null);
     return { id: Number(res.lastInsertRowid), duplicate: false };
   } catch (e: any) {
     removeFiles(ev.id, r.file);
@@ -91,7 +100,7 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
 }
 
 const SELECT = `SELECT p.id, p.file, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
-  g.name AS guest, t.text AS task, t.points AS points
+  p.comment, p.value, p.task_id, g.name AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
   FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id`;
 
 export function photoById(eventId: number, id: number): any {
@@ -157,11 +166,12 @@ export function adminPhotos(eventId: number, filter: string, before = 0, limit =
   return db.prepare(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`).all(...args, Math.min(500, limit)) as any[];
 }
 
-export function setPhotoFlags(eventId: number, id: number, b: { hidden?: boolean; approved?: boolean }): boolean {
+export function setPhotoFlags(eventId: number, id: number, b: { hidden?: boolean; approved?: boolean; comment?: string }): boolean {
   const p = db.prepare('SELECT id FROM photos WHERE event_id = ? AND id = ?').get(eventId, id);
   if (!p) return false;
   if (typeof b.hidden === 'boolean') db.prepare('UPDATE photos SET hidden = ? WHERE id = ?').run(Number(b.hidden), id);
   if (typeof b.approved === 'boolean') db.prepare('UPDATE photos SET approved = ? WHERE id = ?').run(Number(b.approved), id);
+  if (typeof b.comment === 'string') db.prepare('UPDATE photos SET comment = ? WHERE id = ?').run(cleanComment(b.comment), id);
   return true;
 }
 

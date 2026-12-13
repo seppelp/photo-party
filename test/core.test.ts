@@ -76,3 +76,36 @@ test('ZIP lässt sich entpacken', async () => {
   assert.match(list, /2 files/);
   execFileSync('unzip', ['-tq', out]);
 });
+
+test('Rekord: bester Wert hält den Rekord, Überbieten erlaubt, nur der Halter punktet', async () => {
+  const { db } = await import('../src/db.ts');
+  const { leaderboard, records, guestStats } = await import('../src/bingo.ts');
+  const ev = createEvent({ slug: 'rekord-feier', title: 'Rekord', password: 'probe' });
+  if (typeof ev === 'string') throw new Error(ev);
+  const tid = Number(db.prepare(`INSERT INTO tasks (event_id, text, points, once, record, unit, created_at) VALUES (?, 'Der älteste Gast', 3, 0, 'max', 'Jahre', ?)`).run(ev.id, new Date().toISOString()).lastInsertRowid);
+  const yid = Number(db.prepare(`INSERT INTO tasks (event_id, text, points, once, record, unit, created_at) VALUES (?, 'Das jüngste Kind', 2, 0, 'min', 'Monate', ?)`).run(ev.id, new Date().toISOString()).lastInsertRowid);
+  const a = createGuest(ev.id, 'Anna').guest, b = createGuest(ev.id, 'Ben').guest;
+  const ins = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, created_at, value) VALUES (?, ?, 'guest', ?, ?, ?, ?)`);
+  const add = (g: any, t: number, v: number) => Number(ins.run(ev.id, g.id, t, `f${Math.random()}`, new Date().toISOString(), v).lastInsertRowid);
+  add(a, tid, 88);
+  assert.equal(records(ev, a).find((r) => r.id === tid)!.best!.guest, 'Anna');
+  const benPhoto = add(b, tid, 94);
+  add(a, tid, 90);                       // Anna versucht es nochmal, reicht aber nicht
+  add(a, yid, 14); add(b, yid, 7);       // jüngstes Kind: weniger ist besser
+  const r = records(ev, a);
+  assert.equal(r.find((x) => x.id === tid)!.best!.value, 94);
+  assert.equal(r.find((x) => x.id === yid)!.best!.guest, 'Ben');
+  assert.deepEqual(leaderboard(ev).map((x: any) => [x.name, x.points]), [['Ben', 5]]);
+  // Bens Rekordfoto wird ausgeblendet -> Anna rückt mit 90 nach
+  db.prepare('UPDATE photos SET hidden = 1 WHERE id = ?').run(benPhoto);
+  assert.equal(guestStats(ev, a).points, 3);
+  // Rekorde landen nie in der Bingo-Hand
+  assert.ok(!hand(ev, a).some((t) => t.id === tid || t.id === yid));
+});
+
+test('Kommentar wird bereinigt', async () => {
+  const { cleanComment } = await import('../src/photos.ts');
+  assert.equal(cleanComment('  Opa\u0007 Karl   (92) '), 'Opa Karl (92)');
+  assert.equal(cleanComment('   '), null);
+  assert.equal(cleanComment('x'.repeat(400))!.length, 280);
+});
