@@ -1,0 +1,30 @@
+deploy/compose.yaml
+  s_6f40dab031c5e4::t_54a6ffd59a6d0a 19
+src/server.ts
+  s_6f40dab031c5e4::t_a15e7aec31728e 14
+  s_6f40dab031c5e4::t_54a6ffd59a6d0a 611
+src/db.ts
+  s_6f40dab031c5e4::t_54a6ffd59a6d0a 376-396
+README.md
+  s_6f40dab031c5e4::t_54a6ffd59a6d0a 83,96
+README.de.md
+  s_6f40dab031c5e4::t_84e68ad53f0212 81,94
+test/core.test.ts
+  s_6f40dab031c5e4::t_f18e292990d310 169-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "21c4c45f6fd96544cf50166c28a18cba7bfb8cda",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
