@@ -95,14 +95,16 @@ Direct upload instead: `POST https://<slug>.<BASE_DOMAIN>/api/box/upload` with `
 - Photos are stored without metadata (no GPS). Guest names are whatever guests type in. Deleting a party removes all its photos and data.
 - Guest passwords are stored in plain text on purpose (they are printed on the table cards); admin and host passwords are hashed with scrypt. Login attempts are rate limited, write requests are CSRF protected.
 
-## License and attribution
+## License
 
-Licensed under the [Apache License 2.0](LICENSE). If you redistribute Photo Party or a modified version, you must keep the [NOTICE](NOTICE) file and the credit to the original author:
+Photo Party is **free for private and noncommercial use** under the [PolyForm Noncommercial License 1.0.0](LICENSE): your own wedding, birthday or club party, trying it out, building on it as a hobby. Anyone who passes it on, changed or unchanged, must include the [NOTICE](NOTICE) file and the credit to the author:
 
 > Photo Party – © 2026 Sebastian Prinz – https://github.com/seppelp/photo-party
 
+**Commercial use needs a paid license.** That includes running Photo Party as a paid service, using it in a business (photo booth rental, event agency, photographer, venue) or selling it. Write to [s.github@lahntal.net](mailto:s.github@lahntal.net) and we will find a fair fee.
+
 ## Support
 
-Photo Party is free. If it made your party better, I'm happy about a coffee via **[PayPal (paypal.me/sprinz)](https://paypal.me/sprinz)** ☕ – thank you!
+Private use is free. If Photo Party made your party better, I'm happy about a coffee via **[PayPal (paypal.me/sprinz)](https://paypal.me/sprinz)** ☕ – thank you!
 
 Bugs and ideas: [GitHub Issues](https://github.com/seppelp/photo-party/issues).

@@ -93,14 +93,16 @@ Stattdessen direkt hochladen: `POST https://<adresse>.<BASE_DOMAIN>/api/box/uplo
 - Fotos werden ohne Metadaten gespeichert (kein GPS). Gästenamen sind, was Gäste eintippen. Eine gelöschte Feier entfernt alle ihre Fotos und Daten.
 - Gäste-Passwörter liegen bewusst im Klartext (sie stehen auf den Tischkarten); Passwörter von Verwaltung und Gastgebern sind mit scrypt gehasht. Anmeldeversuche werden gebremst, schreibende Anfragen sind gegen CSRF geschützt.
 
-## Lizenz und Namensnennung
+## Lizenz
 
-Lizenziert unter der [Apache License 2.0](LICENSE). Wer Photo Party oder eine veränderte Fassung weitergibt, muss die Datei [NOTICE](NOTICE) und die Nennung des Urhebers beibehalten:
+Photo Party ist **für private und nicht-kommerzielle Nutzung kostenlos**, unter der [PolyForm Noncommercial License 1.0.0](LICENSE): die eigene Hochzeit, der Geburtstag oder die Vereinsfeier, Ausprobieren, Weiterbasteln als Hobby. Wer es weitergibt, verändert oder unverändert, muss die Datei [NOTICE](NOTICE) und die Nennung des Urhebers beilegen:
 
 > Photo Party – © 2026 Sebastian Prinz – https://github.com/seppelp/photo-party
 
+**Kommerzielle Nutzung braucht eine kostenpflichtige Lizenz.** Dazu zählt, Photo Party als bezahlten Dienst anzubieten, es in einem Unternehmen einzusetzen (Fotobox-Verleih, Eventagentur, Fotograf, Location) oder es zu verkaufen. Schreibt an [s.github@lahntal.net](mailto:s.github@lahntal.net), dann finden wir eine faire Gebühr.
+
 ## Unterstützen
 
-Photo Party ist kostenlos. Wenn es deine Feier schöner gemacht hat, freue ich mich über einen Kaffee per **[PayPal (paypal.me/sprinz)](https://paypal.me/sprinz)** ☕ – danke!
+Für private Nutzung ist Photo Party kostenlos. Wenn es deine Feier schöner gemacht hat, freue ich mich über einen Kaffee per **[PayPal (paypal.me/sprinz)](https://paypal.me/sprinz)** ☕ – danke!
 
 Fehler und Ideen: [GitHub Issues](https://github.com/seppelp/photo-party/issues).
