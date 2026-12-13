@@ -1,0 +1,40 @@
+web/admin/admin.js
+  s_6f40dab031c5e4::t_4d983ac7e1f042 146,553-585
+web/admin/index.html
+  s_6f40dab031c5e4::t_4d983ac7e1f042 49-69
+test/core.test.ts
+  s_6f40dab031c5e4::t_79ef464f7b4d60 123-157
+src/qr3d.ts
+  s_6f40dab031c5e4::t_6ab2048531d3f0 37,39-55,63
+  s_6f40dab031c5e4::t_5f6cf72e533e48 1-36,38,56-62,64-136,138,140-215
+  s_6f40dab031c5e4::t_654ced6e627fe9 137,139
+README.de.md
+  s_6f40dab031c5e4::t_57d94d06360861 12
+README.md
+  s_6f40dab031c5e4::t_57d94d06360861 14
+src/zip.ts
+  s_6f40dab031c5e4::t_3c029c926b538b 69-96
+web/admin/admin.css
+  s_6f40dab031c5e4::t_57d94d06360861 292
+  s_6f40dab031c5e4::t_170be219bdc5d2 290
+  s_6f40dab031c5e4::t_4d983ac7e1f042 285-289,291
+src/server.ts
+  s_6f40dab031c5e4::t_997c88dd40035b 10,480-488
+  s_6f40dab031c5e4::t_d6e18178879075 489
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa740acd063b983bc3661221b7eb48337a4d2c56",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "unknown"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
