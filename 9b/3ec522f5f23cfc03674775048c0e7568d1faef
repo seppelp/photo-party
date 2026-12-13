@@ -1,0 +1,78 @@
+src/photos.ts
+  s_6f40dab031c5e4::t_7fdb3e50d8bb43 70-78,88-91,103,169,174
+web/shared/icons.svg
+  s_6f40dab031c5e4::t_340ec9a71c4574 1-33
+web/guest/diashow.html
+  s_6f40dab031c5e4::t_6df19b85eb5003 2,4
+  s_6f40dab031c5e4::t_a3b3e6004eb1a5 21
+src/seed-tasks.ts
+  s_6f40dab031c5e4::t_1ed5c1c0965b03 3-5,8-18,35-36,52-54,100,118
+src/server.ts
+  s_6f40dab031c5e4::t_1ed5c1c0965b03 11,36
+  s_6f40dab031c5e4::t_7fdb3e50d8bb43 15,18,146,148-149,190,212-222,283-286,288,292-297,300,311-319,322,487,506-508,525-526,528
+web/admin/index.html
+  s_6f40dab031c5e4::t_3b3b3a01e7e413 4,8,14-20,22-25,28-38,42-45,59-60
+web/guest/app.js
+  s_6f40dab031c5e4::t_a66446aad6c543 2-4,75,85,121,129,147,471,544-546,555
+  s_6f40dab031c5e4::t_a3b3e6004eb1a5 10,102,105,132-138,140-145,150-185,193,237,241,254,303-304,319,357,468-470,497-504,527-532
+  s_6f40dab031c5e4::t_2cc433384ff7b8 139
+  s_6f40dab031c5e4::t_b3a5935f46a08d 130-131
+src/bingo.ts
+  s_6f40dab031c5e4::t_91e8e281cf2dfb 13,29,65-66,68,85-98,100-101,103,108-109,112-129
+web/guest/index.html
+  s_6f40dab031c5e4::t_ac28e43b8d7542 4,8,20-24,31,43,51,59,63,68-70,78,81-83,91-92,94-96,100,107,117-121,127-140,147-151,166-168,176,178-179,187-188,190,194-196
+  s_6f40dab031c5e4::t_a3b3e6004eb1a5 62,64-66,154-165,169-170,192
+  s_6f40dab031c5e4::t_f41aed1f362ab1 152-153
+src/db.ts
+  s_6f40dab031c5e4::t_1ed5c1c0965b03 7,116-126,283,288-307,309,313-323,325,346-347,355-356,366,370
+web/guest/diashow.js
+  s_6f40dab031c5e4::t_6df19b85eb5003 17
+  s_6f40dab031c5e4::t_a3b3e6004eb1a5 63-65,97
+web/admin/admin.css
+  s_6f40dab031c5e4::t_254641a14e71e7 1-32,34-73,75-82,84-127,129-153,155-184,186-198,200-209,211-242,244-284
+web/admin/admin.js
+  s_6f40dab031c5e4::t_1d3b0eb2fbd4f0 2-9,31,41-43,55,57,59,61-70,74,79,117-120,122,136-138,140,143-145,150-155,157-158,162,168,173,175,192,195,198,212,229-230,281-289,291-292,294,324-333,337,371-372,375,381,383,388-389,391,432,435,453,455,457-461,481-484,499-500,504,507,509
+  s_6f40dab031c5e4::t_8021b4ba73c1da 27-30,380,387,399-400,407-413,454,471,506,517,522-527,540-545
+  s_6f40dab031c5e4::t_cd539384b2ad77 546
+test/core.test.ts
+  s_6f40dab031c5e4::t_230c4348813cab 79-111
+web/shared/theme.js
+  s_6f40dab031c5e4::t_19b0174d0ce1f1 1-31
+web/shared/base.css
+  s_6f40dab031c5e4::t_75b75d090a0f1f 1-6,8-80,83-133,137-139,141-147,149-153,155-157,162,164-232,234-259,261-286
+web/guest/style.css
+  s_6f40dab031c5e4::t_8e7915cc56487e 232
+  s_6f40dab031c5e4::t_f075ab09c8f6fd 1,5-30,32,34-39,41-53,55-67,69-91,93-112,114-118,120-156,158-162,164-177,179-184,186-187,189-231
+web/guest/diashow.css
+  s_6f40dab031c5e4::t_f5bb3e0d2c1d9a 1-2,10-43,45-46,48,50-51,53-55
+web/admin/login.html
+  s_6f40dab031c5e4::t_d6c57f1ab5deae 4,8,14-17,24-31
+web/shared/common.js
+  s_6f40dab031c5e4::t_04396146efd54c 16-64,67-80,82-85
+README.de.md
+  s_6f40dab031c5e4::t_b2f7da8f271c9e 11,14,27
+  s_6f40dab031c5e4::t_a0228fe350089a 28
+README.md
+  s_6f40dab031c5e4::t_b2f7da8f271c9e 13,16,29
+  s_6f40dab031c5e4::t_23c646a52fe7b4 30
+web/admin/karten.css
+  s_6f40dab031c5e4::t_8082bf82f5f5eb 11-13
+web/admin/karten.html
+  s_6f40dab031c5e4::t_8ed86711a3daf3 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9b3ec522f5f23cfc03674775048c0e7568d1faef",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
