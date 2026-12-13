@@ -16,6 +16,7 @@ services:
       TZ: ${TZ:-Europe/Berlin}
       PROCESS_SLOTS: ${PROCESS_SLOTS:-3}
       BOX_GALLERY_HOSTS: ${BOX_GALLERY_HOSTS:-}
+      DB_SNAPSHOT_MINUTES: ${DB_SNAPSHOT_MINUTES:-60}
       BOX_SYNC_SECONDS: ${BOX_SYNC_SECONDS:-60}
     volumes:
       - ${DATA_PATH:-./data}:/data

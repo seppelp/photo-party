@@ -78,6 +78,7 @@ Voraussetzungen: ein Server mit Docker, ein Reverse Proxy mit automatischem TLS 
 | `PROXY_NETWORK` | `proxy` | Externes Docker-Netz deines Reverse Proxys |
 | `BOX_GALLERY_HOSTS` | leer (aus) | Kommagetrennte Hosts, deren Fotobox-Galerien abgeglichen werden dürfen (nur https) |
 | `BOX_SYNC_SECONDS` | `60` | Takt des Fotobox-Abgleichs |
+| `DB_SNAPSHOT_MINUTES` | `60` | Konsistente Kopie der Datenbank nach `backup/party.db` alle N Minuten (0 = aus) |
 | `PROCESS_SLOTS` | `3` | Gleichzeitig verarbeitete Bilder (schlimmstenfalls ca. 250 MB RAM je Platz) |
 | `MEM_LIMIT` | `1g` | Speichergrenze des Containers |
 | `TZ` | `Europe/Berlin` | Zeitzone (für die Dateinamen der Fotobox) |
@@ -90,7 +91,7 @@ Stattdessen direkt hochladen: `POST https://<adresse>.<BASE_DOMAIN>/api/box/uplo
 
 ## Daten, Sicherung, Datenschutz
 
-- Alles liegt in `DATA_PATH`: `party.db` (SQLite, WAL) und `events/<id>/{full,preview,thumb}/`. Den Ordner sichern; für eine konsistente Kopie der Datenbank im laufenden Betrieb: `sqlite3 party.db ".backup backup.db"`.
+- Alles liegt in `DATA_PATH`: `party.db` (SQLite, WAL) und `events/<id>/{full,preview,thumb}/`. Den Ordner sichern: Die App legt stündlich eine konsistente Kopie der Datenbank unter `backup/party.db` ab (`DB_SNAPSHOT_MINUTES`) – diese Datei plus `events/` sichern, nicht die laufende `party.db` samt WAL.
 - Fotos werden ohne Metadaten gespeichert (kein GPS). Gästenamen sind, was Gäste eintippen. Eine gelöschte Feier entfernt alle ihre Fotos und Daten.
 - Gäste-Passwörter liegen bewusst im Klartext (sie stehen auf den Tischkarten); Passwörter von Verwaltung und Gastgebern sind mit scrypt gehasht. Anmeldeversuche werden gebremst, schreibende Anfragen sind gegen CSRF geschützt.
 

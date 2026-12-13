@@ -373,3 +373,24 @@ export function importPool(eventId: number, poolId: number): number {
   }
   return n;
 }
+
+/* ---------- Sicherungskopie der Datenbank ---------- */
+// Konsistente Kopie nach DATA_DIR/backup/party.db (VACUUM INTO, dann atomar umbenennen). Ein externes
+// Backup (rsync o. Ä.) kopiert dann diese Datei statt der laufenden party.db samt WAL.
+export function snapshotDb(): string {
+  const dir = path.join(DATA_DIR, 'backup');
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.party-${process.pid}.db`), dest = path.join(dir, 'party.db');
+  fs.rmSync(tmp, { force: true });
+  db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+  fs.renameSync(tmp, dest);
+  return dest;
+}
+
+export function startDbSnapshots(): void {
+  const minutes = Number(process.env.DB_SNAPSHOT_MINUTES ?? 60);
+  if (!(minutes > 0)) return;
+  const run = () => { try { snapshotDb(); } catch (e) { console.error('Datenbank-Sicherung fehlgeschlagen:', (e as Error).message); } };
+  setTimeout(run, 30_000).unref();
+  setInterval(run, minutes * 60_000).unref();
+}

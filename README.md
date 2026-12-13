@@ -80,6 +80,7 @@ Requirements: a server with Docker, a reverse proxy with automatic TLS (the exam
 | `PROXY_NETWORK` | `proxy` | External Docker network of your reverse proxy |
 | `BOX_GALLERY_HOSTS` | empty (off) | Comma-separated hosts allowed for photo booth gallery sync (https only) |
 | `BOX_SYNC_SECONDS` | `60` | Sync interval for photo booth galleries |
+| `DB_SNAPSHOT_MINUTES` | `60` | Consistent database copy to `backup/party.db` every N minutes (0 = off) |
 | `PROCESS_SLOTS` | `3` | Images processed in parallel (≈250 MB RAM each at worst) |
 | `MEM_LIMIT` | `1g` | Container memory limit |
 | `TZ` | `Europe/Berlin` | Time zone (used for photo booth file names) |
@@ -92,7 +93,7 @@ Direct upload instead: `POST https://<slug>.<BASE_DOMAIN>/api/box/upload` with `
 
 ## Data, backup, privacy
 
-- Everything lives in `DATA_PATH`: `party.db` (SQLite, WAL) and `events/<id>/{full,preview,thumb}/`. Back up the folder; for a consistent database copy while running: `sqlite3 party.db ".backup backup.db"`.
+- Everything lives in `DATA_PATH`: `party.db` (SQLite, WAL) and `events/<id>/{full,preview,thumb}/`. Back up the folder: the app writes a consistent copy of the database to `backup/party.db` every hour (`DB_SNAPSHOT_MINUTES`) – back up that file plus `events/`, not the live `party.db`/WAL.
 - Photos are stored without metadata (no GPS). Guest names are whatever guests type in. Deleting a party removes all its photos and data.
 - Guest passwords are stored in plain text on purpose (they are printed on the table cards); admin and host passwords are hashed with scrypt. Login attempts are rate limited, write requests are CSRF protected.
 

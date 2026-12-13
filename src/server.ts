@@ -11,8 +11,7 @@ import { cleanQr3dOptions, layoutQr3d, qr3mf, qr3dPreviewSvg, printHint } from '
 import {
   db, now, seedLibrary, upgradeRecords, taskKind, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
   boxGalleryAllowed, BOX_GALLERY_HOSTS, createGuest, guestByToken, renameGuest, cleanName, listGuests, setGuestBlocked, listPools, createPool, deletePool,
-  addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest,
-} from './db.ts';
+  addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest, startDbSnapshots } from './db.ts';
 import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest } from './bingo.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
@@ -609,5 +608,6 @@ server.requestTimeout = 15 * 60 * 1000; // große Uploads über langsames Mobiln
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   startBoxSync(announceBoxPhoto);
+  startDbSnapshots();
   server.listen(PORT, HOST, () => console.log(`party: http://${HOST}:${PORT}  Verwaltung: ${BASE}  Feiern: *.${BASE}  (Daten: ${process.env.DATA_DIR ?? 'data'})`));
 }

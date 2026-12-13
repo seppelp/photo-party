@@ -166,3 +166,14 @@ test('3D-QR: geschlossene Körper, richtige Maße, gültige 3MF (bündig und erh
     assert.ok(xml.includes('<components>') && xml.includes('Lisa &amp; Tim'));
   }
 });
+
+test('Datenbank-Sicherung ist eine vollständige, lesbare Kopie', async () => {
+  const { snapshotDb, db } = await import('../src/db.ts');
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = snapshotDb();
+  const copy = new DatabaseSync(file, { readOnly: true });
+  const n = (d: any) => (d.prepare('SELECT COUNT(*) AS n FROM tasks').get() as any).n;
+  assert.equal(n(copy), n(db));
+  assert.equal((copy.prepare('PRAGMA integrity_check').get() as any).integrity_check, 'ok');
+  copy.close();
+});
