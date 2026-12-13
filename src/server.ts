@@ -138,7 +138,7 @@ function publicEvent(ev: EventRow) {
 function guestSettings(ev: EventRow) {
   const s = ev.settings;
   const closed = !!s.uploadUntil && new Date().toISOString().slice(0, 10) > s.uploadUntil;
-  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible };
+  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab };
 }
 const photoView = (p: any, g: Guest | null) => ({
   id: p.id, file: p.file, w: p.width, h: p.height, source: p.source, guest: p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast',
@@ -293,6 +293,7 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     else {
       if (r.record && value === null) return err(req, res, 400, 'Bitte gib für diesen Rekord einen Wert an (z. B. das Alter)');
       taskId = r.id;
+      if (r.late) notice = `Schon erledigt – ${r.late} war schneller. Dein Foto ist in der Galerie, Punkte gibt es dafür aber keine.`;
       if (r.record) rec = { dir: r.record, unit: r.unit, before: recordBest(r.id, r.record) };
     }
   }

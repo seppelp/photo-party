@@ -297,6 +297,10 @@ function renderSettings() {
         </div>
       </fieldset>
       <fieldset><legend>Fotos &amp; Galerie</legend>
+        <label>Startseite für Gäste<select name="startTab">
+          <option value="bingo" ${s.startTab !== 'share' ? 'selected' : ''}>Foto-Bingo – Aufgaben lösen und Punkte sammeln</option>
+          <option value="share" ${s.startTab === 'share' ? 'selected' : ''}>Fotos teilen – einfach hochladen, Bingo als Extra</option></select>
+          <small class="muted">Was Gäste nach dem Anmelden zuerst sehen; der Bereich steht dann auch vorne in der Navigation.</small></label>
         <label>Wer sieht welche Bilder?<select name="visibility">
           <option value="all" ${s.visibility === 'all' ? 'selected' : ''}>Alle Gäste sehen alle Bilder</option>
           <option value="own" ${s.visibility === 'own' ? 'selected' : ''}>Gäste sehen nur ihre eigenen (Diashow zeigt trotzdem alle)</option></select></label>
@@ -351,7 +355,7 @@ function renderSettings() {
       title: f.title.value, subtitle: f.subtitle.value, date: f.date.value, welcome: f.welcome.value, slug: f.slug.value.trim(), password: f.password.value,
       theme: { primary: f.c_primary.value, accent: f.c_accent.value, bg: f.c_bg.value, text: f.c_text.value, font: f.font.value },
       settings: {
-        visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
+        startTab: f.startTab.value, visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
         guestTasks: f.guestTasks.checked, leaderboard: f.leaderboard.checked, maxEdge: Number(f.maxEdge.value), uploadUntil: f.uploadUntil.value,
         handSize: Number(f.handSize.value), slideshowSeconds: Number(f.slideshowSeconds.value),
       },
@@ -369,7 +373,7 @@ async function renderTasks() {
   const active = tasks.filter((t) => !t.hidden).length;
   $('#tab').innerHTML = `
     <p class="help-line">${active} aktive Aufgaben · Gäste sehen je ${ev.settings.handSize} gleichzeitig.</p>
-    <details class="help-box"><summary>${icon('chevron-down')}So funktionieren Punkte, „Nur einmal“ und Rekorde</summary><p><b>Punkte</b>: so viel zählt die Aufgabe in der Rangliste, wenn ein Gast sie mit einem Foto erledigt (schwierige Aufgaben ruhig höher bewerten). <b>Nur einmal</b>: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie für alle. <b>Rekord</b>: Gäste geben beim Foto einen Wert an (z. B. Alter, Ehejahre, km Anreise); der beste Wert hält den Rekord und bekommt die Punkte, überbieten ist jederzeit erlaubt. Rekorde stehen für alle sichtbar in der „Rekord-Jagd“ statt in den Bingo-Karten.</p></details>
+    <details class="help-box"><summary>${icon('chevron-down')}So funktionieren Punkte, „Nur einmal“ und Rekorde</summary><p><b>Punkte</b>: so viel zählt die Aufgabe in der Rangliste, wenn ein Gast sie mit einem Foto erledigt (schwierige Aufgaben ruhig höher bewerten). <b>Nur einmal</b>: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie aus den Karten. Wer sie noch offen hatte, kann trotzdem ein Foto dazu hochladen; das landet in der Galerie, bringt aber keine Punkte mehr. <b>Rekord</b>: Gäste geben beim Foto einen Wert an (z. B. Alter, Ehejahre, km Anreise); der beste Wert hält den Rekord und bekommt die Punkte, überbieten ist jederzeit erlaubt. Rekorde stehen für alle sichtbar in der „Rekord-Jagd“ statt in den Bingo-Karten.</p></details>
     <div class="add-row">
       <select id="pool-sel">${pools.map((p) => `<option value="${p.id}">${esc(p.name)} (${p.tasks.length})</option>`).join('')}</select>
       <button class="btn" id="import">${icon('download')}Pool übernehmen</button>

@@ -142,11 +142,12 @@ export interface Settings {
   boxVisible: boolean;         // Fotobox-Bilder in der Galerie zeigen
   boxGalleryUrl: string;       // Galerie der Fotobox (z. B. all-inkl), wird regelmäßig abgeglichen; leer = aus
   slideshowSeconds: number;
+  startTab: 'bingo' | 'share'; // Startseite der Gäste nach dem Anmelden
 }
 export const DEFAULT_THEME: Theme = { primary: '#7a5c4f', accent: '#c9a27e', bg: '#fbf7f2', text: '#2e2723', font: 'elegant' };
 export const DEFAULT_SETTINGS: Settings = {
   visibility: 'all', premoderate: false, guestDownload: true, handSize: 4, guestTasks: true, leaderboard: true,
-  maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7,
+  maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo',
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -159,6 +160,7 @@ export function cleanTheme(t: any, base: Theme = DEFAULT_THEME): Theme {
 export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settings {
   const out = { ...base };
   if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
+  if (s?.startTab === 'bingo' || s?.startTab === 'share') out.startTab = s.startTab;
   for (const k of ['premoderate', 'guestDownload', 'guestTasks', 'leaderboard', 'boxVisible'] as const) if (typeof s?.[k] === 'boolean') out[k] = s[k];
   if (typeof s?.boxGalleryUrl === 'string') {
     const u = s.boxGalleryUrl.trim();

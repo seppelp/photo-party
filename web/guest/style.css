@@ -91,7 +91,7 @@ main { max-width: 720px; margin: 0 auto; padding: 16px 16px 0; }
   background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--r-lg); }
 
 /* Rekord-Jagd */
-.records { margin: 0 0 var(--sp-8); padding: var(--sp-4); border-radius: var(--r-xl);
+.records { margin: var(--sp-8) 0 0; padding: var(--sp-4); border-radius: var(--r-xl);
   background: linear-gradient(165deg, var(--accent-2-soft), color-mix(in oklab, var(--accent-2-soft) 35%, var(--bg)) 80%);
   border: 1px solid color-mix(in oklab, var(--accent-2) 28%, transparent); }
 .record-list { display: grid; gap: var(--sp-2); container-type: inline-size; }

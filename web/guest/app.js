@@ -73,8 +73,10 @@ function startApp() {
   if (state.settings.visibility === 'own') { state.gallery.filter = 'mine'; for (const b of $$('.seg-btn')) b.classList.toggle('active', b.dataset.filter === 'mine'); }
   for (const el of $$('.me-name')) el.textContent = state.me.name;
   for (const el of $$('.me-initial')) el.textContent = initial(state.me.name);
+  const home = state.settings.startTab === 'share' ? 'share' : 'bingo';
+  if (home === 'share') $('.bottomnav').prepend($('.bottomnav [data-tab="share"]'));
   const start = location.hash.slice(1);
-  showTab(['bingo', 'share', 'gallery', 'ranking'].includes(start) ? start : 'bingo');
+  showTab(['bingo', 'share', 'gallery', 'ranking'].includes(start) ? start : home);
   loadHand();
   connectStream();
   restoreQueue();

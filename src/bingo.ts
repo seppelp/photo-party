@@ -1,5 +1,6 @@
 // Foto-Bingo: jeder Gast hat eine „Hand“ mit N Aufgaben. Erledigt = Foto mit dieser Aufgabe hochgeladen.
-// Aufgaben mit once=1 verschwinden für alle, sobald jemand sie erledigt hat.
+// Aufgaben mit once=1 verschwinden für alle, sobald jemand sie erledigt hat. Spätere Fotos werden noch
+// angenommen, Punkte gibt es aber nur für das erste.
 import { db, now, cleanTaskText, type EventRow, type Guest } from './db.ts';
 
 export interface HandTask { id: number; text: string; points: number; once: number; by: string | null }
@@ -61,13 +62,19 @@ export function swap(ev: EventRow, g: Guest, taskId: number): HandTask[] {
   return hand(ev, g);
 }
 
-/** Darf der Gast ein Foto zu dieser Aufgabe hochladen? Liefert die Aufgabe oder einen Fehlertext. */
-export function checkTaskForUpload(ev: EventRow, g: Guest, taskId: number): { id: number; text: string; once: number; record: string | null; unit: string } | string {
+/** Darf der Gast ein Foto zu dieser Aufgabe hochladen? Liefert die Aufgabe oder einen Fehlertext.
+ *  Bei „Nur einmal“-Aufgaben, die schon jemand anderes erledigt hat, wird das Foto trotzdem angenommen
+ *  (late = Name des Ersten); Punkte bekommt nur das erste Foto (siehe SCORED). */
+export function checkTaskForUpload(ev: EventRow, g: Guest, taskId: number): { id: number; text: string; once: number; record: string | null; unit: string; late: string | null } | string {
   const t = db.prepare('SELECT id, text, once, hidden, record, unit FROM tasks WHERE id = ? AND event_id = ?').get(taskId, ev.id) as any;
   if (!t || t.hidden) return 'Diese Aufgabe gibt es nicht mehr';
-  if (!t.record && t.once && db.prepare(`SELECT 1 FROM photos WHERE task_id = ? AND hidden = 0 AND approved = 1 AND guest_id IS NOT ? LIMIT 1`).get(taskId, g.id))
-    return 'Zu spät – diese Aufgabe hat schon jemand anderes erledigt. Das Foto landet trotzdem in der Galerie.';
-  return t;
+  let late: string | null = null;
+  if (!t.record && t.once) {
+    const first = db.prepare(`SELECT p.guest_id, g.name FROM photos p JOIN guests g ON g.id = p.guest_id
+      WHERE p.task_id = ? AND p.hidden = 0 AND p.approved = 1 AND g.blocked = 0 ORDER BY p.id LIMIT 1`).get(taskId) as any;
+    if (first && first.guest_id !== g.id) late = first.name;
+  }
+  return { id: t.id, text: t.text, once: t.once, record: t.record, unit: t.unit, late };
 }
 
 /** Gast legt eine Aufgabe an; sie kommt sofort in den Pool der Feier. */
@@ -82,17 +89,19 @@ export function guestTask(ev: EventRow, g: Guest, text: unknown): { id: number }
   return { id: Number(r.lastInsertRowid) };
 }
 
-/** Wertende Paare (Gast, Aufgabe): normale Aufgaben je Gast einmal; bei Rekorden nur der Rekordhalter
- *  (bester Wert, bei Gleichstand der Frühere). Fällt ein Rekordfoto weg (ausgeblendet), rückt der Zweitbeste nach. */
+/** Wertende Paare (Gast, Aufgabe): normale Aufgaben je Gast einmal; bei „Nur einmal“ nur das erste Foto;
+ *  bei Rekorden nur der Rekordhalter (bester Wert, bei Gleichstand der Frühere). Fällt das wertende Foto weg
+ *  (ausgeblendet, Gast gesperrt), rückt das nächste nach. */
 const SCORED = `
   SELECT DISTINCT p.guest_id, p.task_id FROM photos p JOIN tasks t ON t.id = p.task_id
-   WHERE p.event_id = $ev AND t.record IS NULL AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL
+   WHERE p.event_id = $ev AND t.record IS NULL AND t.once = 0 AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL
   UNION
   SELECT guest_id, task_id FROM (
     SELECT p.guest_id, p.task_id, ROW_NUMBER() OVER (PARTITION BY p.task_id ORDER BY
       CASE WHEN t.record = 'min' THEN p.value END ASC, CASE WHEN t.record = 'max' THEN p.value END DESC, p.id) AS rn
     FROM photos p JOIN tasks t ON t.id = p.task_id JOIN guests gg ON gg.id = p.guest_id
-    WHERE p.event_id = $ev AND t.record IS NOT NULL AND p.value IS NOT NULL AND p.hidden = 0 AND p.approved = 1 AND gg.blocked = 0
+    WHERE p.event_id = $ev AND p.hidden = 0 AND p.approved = 1 AND gg.blocked = 0
+      AND ((t.record IS NOT NULL AND p.value IS NOT NULL) OR (t.record IS NULL AND t.once = 1))
   ) WHERE rn = 1`;
 
 /** Rangliste: Punkte = Summe der Punkte aller erledigten Aufgaben (je Aufgabe einmal) plus gehaltene Rekorde. */

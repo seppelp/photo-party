@@ -13,7 +13,7 @@ process.env.BOX_GALLERY_HOSTS = 'fotobox.example.com';
 const { parseGallery, takenFromName } = await import('../src/boxsync.ts');
 const { boxGalleryAllowed, createEvent, cleanSettings } = await import('../src/db.ts');
 const { createGuest } = await import('../src/db.ts');
-const { hand, reroll, checkTaskForUpload } = await import('../src/bingo.ts');
+const { hand, reroll, checkTaskForUpload, guestStats } = await import('../src/bingo.ts');
 const { writeZip } = await import('../src/zip.ts');
 
 test('Galerie-Seite: nur Bilder unter <galerie>/images/', () => {
@@ -57,11 +57,22 @@ test('Bingo: Hand füllen, neu mischen, Aufgaben nur einmal', async () => {
   const h2 = reroll(ev, a);
   assert.equal(h2.length, 3);
   assert.equal(h2.filter((t) => h1.some((x) => x.id === t.id)).length, 0, 'neu gemischt = andere Aufgaben');
-  // „Nur einmal“: Ben erledigt sie, für Anna ist sie danach zu spät
+  // „Nur einmal“: Ben erledigt sie zuerst; Annas Foto wird noch angenommen, bringt aber keine Punkte
   const once = db.prepare('SELECT id FROM tasks WHERE event_id = ? AND once = 1').get(ev.id) as any;
-  db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, created_at) VALUES (?, ?, 'guest', ?, 'x', ?)`).run(ev.id, b.id, once.id, new Date().toISOString());
-  assert.equal(typeof checkTaskForUpload(ev, a, once.id), 'string');
+  const addPhoto = (gid: number) => Number(db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, created_at) VALUES (?, ?, 'guest', ?, 'x', ?)`).run(ev.id, gid, once.id, new Date().toISOString()).lastInsertRowid);
+  const benPhoto = addPhoto(b.id);
+  const late = checkTaskForUpload(ev, a, once.id);
+  assert.ok(typeof late !== 'string' && late.late === 'Ben', 'zu spät, aber angenommen');
+  const forBen = checkTaskForUpload(ev, b, once.id);
+  assert.ok(typeof forBen !== 'string' && forBen.late === null);
   assert.ok(!hand(ev, a).some((t) => t.id === once.id));
+  addPhoto(a.id);
+  assert.equal(guestStats(ev, b).points, 1);
+  assert.equal(guestStats(ev, a).points, 0, 'zweites Foto bekommt keine Punkte');
+  // Wird Bens Foto ausgeblendet, rückt Anna nach
+  db.prepare('UPDATE photos SET hidden = 1 WHERE id = ?').run(benPhoto);
+  assert.equal(guestStats(ev, a).points, 1);
+  assert.equal(guestStats(ev, b).points, 0);
 });
 
 test('ZIP lässt sich entpacken', async () => {
