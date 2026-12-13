@@ -555,7 +555,7 @@ init();
 let qr3dEv = null, qr3dTimer = 0, qr3dSeq = 0;
 function qr3dQuery() {
   const f = $('#qr3d-form');
-  return new URLSearchParams({ size: f.size.value, layer: f.layer.value, baseLayers: f.baseLayers.value, codeLayers: f.codeLayers.value, label: f.label.value }).toString();
+  return new URLSearchParams({ mode: f.mode.value, size: f.size.value, layer: f.layer.value, baseLayers: f.baseLayers.value, codeLayers: f.codeLayers.value, label: f.label.value }).toString();
 }
 async function qr3dRefresh() {
   if (!qr3dEv) return;
@@ -568,7 +568,13 @@ async function qr3dRefresh() {
     $('#qr3d-prev').innerHTML = d.svg;
     const mm = (x) => String(x).replace('.', ',');
     $('#qr3d-info').innerHTML = `<b>${mm(d.width)} × ${mm(d.height)} × ${mm(d.total)} mm</b> · Modul ${mm(d.module)} mm (${d.modules}×${d.modules})${d.labelPixel ? ` · Schrift-Pixel ${mm(d.labelPixel)} mm` : ''}<br>`
-      + `Farbwechsel ab <b>${mm(d.changeAt)} mm</b> (Schicht ${d.layerNo}) – nur einmal.`;
+      + (d.mode === 'flush'
+        ? `Code liegt plan in <b>Schicht 1–${d.codeLayers}</b> – Schauseite ist die Unterseite.`
+        : `Farbwechsel ab <b>${mm(d.changeAt)} mm</b> (Schicht ${d.layerNo}) – nur einmal.`);
+    $('#qr3d-base-lbl').textContent = d.mode === 'flush' ? 'Stärke gesamt (Schichten)' : 'Platte (Schichten)';
+    $('#qr3d-help').textContent = d.mode === 'flush'
+      ? 'Platte und Code sind zwei Teile eines Objekts: im Slicer dem Teil „QR-Code“ die zweite Farbe geben und so drucken, wie es liegt – die Unterseite (Druckbett) ist die Schauseite, das Motiv ist dafür gespiegelt. Auf einer texturierten Platte wird sie matt und edel. Farbwechsel gibt es nur in den ersten Schichten.'
+      : 'Platte und Code sind zwei Teile eines Objekts. Mit Mehrfarbsystem dem Teil „QR-Code“ die zweite Farbe geben – sonst im Slicer einen Farbwechsel (Pause) auf der angezeigten Höhe setzen. Am besten schwarz auf weiß, matt.';
     $('#qr3d-warn').textContent = d.warnings.join(' ');
   } catch (e) { $('#qr3d-warn').textContent = e.message; }
 }

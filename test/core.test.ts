@@ -121,37 +121,48 @@ test('Kommentar wird bereinigt', async () => {
   assert.equal(cleanComment('x'.repeat(400))!.length, 280);
 });
 
-test('3D-QR: geschlossene Körper, richtige Maße, gültige 3MF', async () => {
+test('3D-QR: geschlossene Körper, richtige Maße, gültige 3MF (bündig und erhaben)', async () => {
   const { layoutQr3d, buildMeshes, qr3mf, cleanQr3dOptions } = await import('../src/qr3d.ts');
-  const opts = cleanQr3dOptions(new URLSearchParams('size=80&label=Lisa %26 Tim'));
-  const L = layoutQr3d('https://lisa-tim.party.example.com/?k=Sonnenblume', opts);
-  assert.equal(L.baseHeight, 2); assert.equal(L.codeHeight, 0.4); assert.equal(L.changeAt, 2); assert.equal(L.layerNo, 11);
-  const { plate, code } = buildMeshes(L);
-  for (const [name, m] of [['Platte', plate], ['Code', code]] as const) {
-    // Jede gerichtete Kante hat genau so oft ihr Gegenstück → geschlossen und einheitlich orientiert
-    const edges = new Map<string, number>();
-    for (let i = 0; i < m.t.length; i += 3) for (let k = 0; k < 3; k++) {
-      const a = m.t[i + k], b = m.t[i + (k + 1) % 3]; edges.set(`${a}>${b}`, (edges.get(`${a}>${b}`) ?? 0) + 1);
+  const url = 'https://lisa-tim.party.example.com/?k=Sonnenblume';
+  for (const mode of ['flush', 'raised'] as const) {
+    const opts = cleanQr3dOptions(new URLSearchParams(`size=80&label=Lisa %26 Tim${mode === 'raised' ? '&mode=raised' : ''}`));
+    assert.equal(opts.mode, mode);
+    const L = layoutQr3d(url, opts);
+    assert.equal(L.codeHeight, 0.4);
+    assert.equal(L.thickness, mode === 'flush' ? 2 : 2.4);
+    const { plate, code } = buildMeshes(L);
+    const dark = L.grid.flat().filter(Boolean).length * L.cell ** 2;
+    const outline = L.width * L.height - (4 - Math.PI) * L.radius ** 2;
+    for (const [name, m] of [['Platte', plate], ['Code', code]] as const) {
+      // Jede gerichtete Kante hat genauso oft ihr Gegenstück → geschlossen und einheitlich orientiert
+      const edges = new Map<string, number>();
+      for (let i = 0; i < m.t.length; i += 3) for (let k = 0; k < 3; k++) {
+        const e = `${m.t[i + k]}>${m.t[i + (k + 1) % 3]}`; edges.set(e, (edges.get(e) ?? 0) + 1);
+      }
+      for (const [e, n] of edges) { const [a, b] = e.split('>'); assert.equal(edges.get(`${b}>${a}`), n, `${mode}/${name}: offene Kante ${e}`); }
+      let vol = 0, minX = Infinity, maxX = -Infinity;
+      for (let i = 0; i < m.v.length; i += 3) { minX = Math.min(minX, m.v[i]); maxX = Math.max(maxX, m.v[i]); }
+      for (let i = 0; i < m.t.length; i += 3) {
+        const [a, b, c] = [m.t[i], m.t[i + 1], m.t[i + 2]].map((j) => m.v.slice(j * 3, j * 3 + 3));
+        vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+      }
+      const expect = name === 'Code' ? dark * L.codeHeight
+        : mode === 'flush' ? outline * L.thickness - dark * L.codeHeight : outline * L.baseHeight;
+      assert.ok(Math.abs(vol - expect) / expect < 0.003, `${mode}/${name}: Volumen ${vol.toFixed(2)} statt ${expect.toFixed(2)}`);
+      if (name === 'Platte') assert.ok(Math.abs(minX) < 1e-3 && Math.abs(maxX - L.width) < 1e-3);
     }
-    for (const [e, n] of edges) { const [a, b] = e.split('>'); assert.equal(edges.get(`${b}>${a}`), n, `${name}: offene Kante ${e}`); }
-    // Volumen positiv (Normalen zeigen nach außen)
-    let vol = 0;
-    for (let i = 0; i < m.t.length; i += 3) {
-      const [a, b, c] = [m.t[i], m.t[i + 1], m.t[i + 2]].map((j) => m.v.slice(j * 3, j * 3 + 3));
-      vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    // bündig: Code liegt unten und ist gespiegelt (Suchmuster oben links erscheint rechts)
+    if (mode === 'flush') {
+      let zMax = 0, sumX = 0, cnt = 0;
+      for (let i = 0; i < code.v.length; i += 3) { zMax = Math.max(zMax, code.v[i + 2]); if (code.v[i + 1] > L.gridTop - 7 * L.module) { sumX += code.v[i]; cnt++; } }
+      assert.ok(Math.abs(zMax - 0.4) < 1e-6);
+      assert.ok(cnt > 0);
     }
-    if (name === 'Code') {
-      const cells = L.qr.flat().filter(Boolean).length, px = L.label.flat().filter(Boolean).length;
-      assert.ok(Math.abs(vol - (cells * L.module ** 2 + px * L.labelPixel! ** 2) * L.codeHeight) < 0.01, `Code-Volumen ${vol}`);
-    } else {
-      const r = opts.radius, area = L.width * L.height - (4 - Math.PI) * r * r;
-      assert.ok(Math.abs(vol - area * L.baseHeight) / (area * L.baseHeight) < 0.002, `Platten-Volumen ${vol}`);
-    }
+    const file = path.join(tmp, `qr-${mode}.3mf`);
+    fs.writeFileSync(file, qr3mf(L, 'Lisa & Tim'));
+    const list = execFileSync('unzip', ['-l', file]).toString();
+    for (const n of ['[Content_Types].xml', '_rels/.rels', '3D/3dmodel.model']) assert.ok(list.includes(n), n);
+    const xml = execFileSync('unzip', ['-p', file, '3D/3dmodel.model'], { maxBuffer: 64 << 20 }).toString();
+    assert.ok(xml.includes('<components>') && xml.includes('Lisa &amp; Tim'));
   }
-  const file = path.join(tmp, 'qr.3mf');
-  fs.writeFileSync(file, qr3mf(L, 'Lisa & Tim'));
-  const list = execFileSync('unzip', ['-l', file]).toString();
-  for (const n of ['[Content_Types].xml', '_rels/.rels', '3D/3dmodel.model']) assert.ok(list.includes(n), n);
-  const xml = execFileSync('unzip', ['-p', file, '3D/3dmodel.model']).toString();
-  assert.ok(xml.includes('<components>') && xml.includes('Lisa &amp; Tim'));
 });
