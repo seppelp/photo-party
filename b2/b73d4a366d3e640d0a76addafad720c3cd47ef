@@ -1,0 +1,33 @@
+web/booking/booking.js
+  s_6f40dab031c5e4::t_f044945b46169b 1-81,83-155
+  s_6f40dab031c5e4::t_b32d5f49292c17 82
+src/legal.ts
+  s_6f40dab031c5e4::t_b32d5f49292c17 65-83
+web/booking/index.html
+  s_6f40dab031c5e4::t_cd5c46ef772dd0 1-18
+web/booking/status.html
+  s_6f40dab031c5e4::t_cd5c46ef772dd0 1-18
+web/booking/testzahlung.html
+  s_6f40dab031c5e4::t_cd5c46ef772dd0 1-18
+web/booking/booking.css
+  s_6f40dab031c5e4::t_59cf6d990b67ee 43-44
+  s_6f40dab031c5e4::t_b32d5f49292c17 1-42
+src/server.ts
+  s_6f40dab031c5e4::t_b32d5f49292c17 29,477-482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b2b73d4a366d3e640d0a76addafad720c3cd47ef",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "unknown"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
