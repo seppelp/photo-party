@@ -61,7 +61,7 @@ function show(item) {
     const cap = $('.caption'); cap.hidden = false;
     $('.cap-guest').textContent = item.p.source === 'box' ? '📸 Fotobox' : item.p.guest;
     const val = item.p.record && item.p.value !== null ? ` · ${String(Math.round(item.p.value * 100) / 100).replace('.', ',')}${item.p.unit ? ' ' + item.p.unit : ''}` : '';
-    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : '';
+    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : item.p.person ? `👥 mit ${item.p.person}` : '';
     $('.cap-comment').textContent = item.p.comment ? `„${item.p.comment}“` : '';
     $('.cap-new').hidden = !item.isNew;
   };

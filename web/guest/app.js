@@ -8,6 +8,8 @@ const state = {
   tab: 'bingo',
   hand: [],
   records: [],
+  persons: [],
+  personPool: 0,
   gallery: { filter: 'all', photos: [], loading: false, end: false },
   lbIndex: -1,
 };
@@ -102,14 +104,21 @@ async function loadHand() {
     const r = await api('/api/hand');
     state.hand = r.hand;
     state.records = r.records ?? [];
+    state.persons = r.persons ?? [];
+    state.personPool = r.personPool ?? 0;
     renderStats(r.stats);
     renderHand();
+    renderPersons();
     renderRecords();
   } catch (e) { if (e.status === 401) location.reload(); }
 }
 function renderStats(s) {
   if (!s) return;
-  $('#my-stats').textContent = s.tasks ? `Du hast ${s.tasks} ${s.tasks === 1 ? 'Aufgabe' : 'Aufgaben'} erledigt · ${s.points} ${s.points === 1 ? 'Punkt' : 'Punkte'}` : '';
+  const parts = [];
+  if (s.tasks) parts.push(`Du hast ${s.tasks} ${s.tasks === 1 ? 'Aufgabe' : 'Aufgaben'} erledigt`);
+  if (s.pictured) parts.push(`${s.pictured}× mit dir fotografiert`);
+  if (s.points) parts.push(`${s.points} ${s.points === 1 ? 'Punkt' : 'Punkte'}`);
+  $('#my-stats').textContent = parts.join(' · ');
 }
 function renderHand() {
   const el = $('#hand');
@@ -132,6 +141,42 @@ function renderHand() {
       </div>
     </article>`).join('');
 }
+/* ---------- „Foto mit …“: Namen anderer Gäste ---------- */
+const isGame = (q) => !!(q.taskId || q.person);
+function renderPersons() {
+  const on = (state.settings.personTasks ?? 0) > 0;
+  $('#persons').hidden = !on;
+  if (!on) return;
+  const pts = state.settings.personPoints ?? 1;
+  const busy = new Set(queue.filter((q) => q.person && !['done', 'error'].includes(q.status)).map((q) => q.person.key));
+  const list = state.persons ?? [];
+  $('#person-list').innerHTML = list.length ? list.map((p) => `
+    <article class="person ${busy.has(p.key) ? 'busy' : ''}" data-key="${esc(p.key)}">
+      <span class="avatar person-av" aria-hidden="true">${esc(initial(p.name))}</span>
+      <div class="person-body">
+        <p class="person-text">Mach ein Foto mit <b>${esc(p.name)}</b></p>
+        <div class="person-meta"><span class="badge">+${pts} für euch beide</span><button class="link-btn person-gone" type="button">Nicht mehr da?</button></div>
+      </div>
+      <button class="btn primary small person-shoot" ${state.settings.uploadsClosed || busy.has(p.key) ? 'disabled' : ''}>${busy.has(p.key) ? 'Lädt …' : `${icon('camera')} Foto`}</button>
+    </article>`).join('')
+    : state.personPool
+      ? '<div class="empty small">🎉 Du hast mit allen angemeldeten Gästen ein gemeinsames Foto! Kommt noch jemand dazu, erscheint der Name hier.</div>'
+      : '<div class="empty small">Noch sind keine anderen Gäste angemeldet – sobald jemand dazukommt, erscheint der Name hier.</div>';
+}
+$('#person-list').addEventListener('click', (e) => {
+  const card = e.target.closest('.person'); if (!card) return;
+  const key = card.dataset.key;
+  if (e.target.closest('.person-shoot')) { delete taskInput.dataset.task; taskInput.dataset.person = key; taskInput.click(); }
+  if (e.target.closest('.person-gone')) {
+    const p = (state.persons ?? []).find((x) => x.key === key);
+    if (!p || !confirm(`${p.name} ist nicht mehr auf der Feier?\n\nDu bekommst einen anderen Namen. Melden das mehrere Gäste, verschwindet ${p.name} für alle aus der Liste – bis sie oder er wieder auftaucht.`)) return;
+    card.classList.add('busy');
+    api('/api/persons/gone', { method: 'POST', json: { key } })
+      .then((r) => { state.persons = r.persons; state.personPool = r.personPool; renderPersons(); toast('Danke für den Hinweis!'); })
+      .catch((er) => { card.classList.remove('busy'); toast(er.message); });
+  }
+});
+
 const fmtVal = (v, unit) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
 function renderRecords() {
   $('#records').hidden = !state.records.length;
@@ -151,15 +196,15 @@ function renderRecords() {
 }
 $('#record-list').addEventListener('click', (e) => {
   const card = e.target.closest('.record'); if (!card || !e.target.closest('.rec-shoot')) return;
-  taskInput.dataset.task = card.dataset.id; taskInput.click();
+  delete taskInput.dataset.person; taskInput.dataset.task = card.dataset.id; taskInput.click();
 });
 
 /* ---------- Upload-Dialog für Bingo und Rekorde: Vorschau, Wert, Kommentar ---------- */
-function openShootDialog(file, taskId) {
-  const t = state.hand.find((h) => h.id === taskId);
-  const r = state.records.find((x) => x.id === taskId);
+function openShootDialog(file, taskId, person = null) {
+  const t = taskId ? state.hand.find((h) => h.id === taskId) : null;
+  const r = taskId ? state.records.find((x) => x.id === taskId) : null;
   const d = $('#shoot-dlg');
-  $('#shoot-title').textContent = (t ?? r)?.text ?? 'Foto hochladen';
+  $('#shoot-title').textContent = person ? `Foto mit ${person.name}` : (t ?? r)?.text ?? 'Foto hochladen';
   const prev = $('#shoot-preview');
   if (prev.src) URL.revokeObjectURL(prev.src);
   prev.src = URL.createObjectURL(file);
@@ -179,9 +224,9 @@ function openShootDialog(file, taskId) {
     e.preventDefault();
     const raw = $('#shoot-value').value.trim().replace(',', '.');
     if (r && (raw === '' || !Number.isFinite(Number(raw)))) { $('#shoot-error').textContent = 'Bitte gib eine Zahl an.'; return; }
-    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null });
+    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person });
     d.close();
-    renderHand(); renderRecords();
+    renderHand(); renderPersons(); renderRecords();
   };
 }
 
@@ -189,15 +234,17 @@ const taskInput = document.createElement('input');
 taskInput.type = 'file'; taskInput.accept = 'image/*'; taskInput.hidden = true;
 document.body.append(taskInput);
 taskInput.addEventListener('change', () => {
-  const f = taskInput.files?.[0]; const id = Number(taskInput.dataset.task);
-  taskInput.value = '';
-  if (!f || !id) return;
-  openShootDialog(f, id);
+  const f = taskInput.files?.[0]; const id = Number(taskInput.dataset.task); const pk = taskInput.dataset.person;
+  taskInput.value = ''; delete taskInput.dataset.person;
+  if (!f) return;
+  const person = pk ? (state.persons ?? []).find((x) => x.key === pk) : null;
+  if (person) openShootDialog(f, null, person);
+  else if (id) openShootDialog(f, id);
 });
 $('#hand').addEventListener('click', async (e) => {
   const card = e.target.closest('.task'); if (!card) return;
   const id = Number(card.dataset.id);
-  if (e.target.closest('.shoot')) { taskInput.dataset.task = String(id); taskInput.click(); }
+  if (e.target.closest('.shoot')) { delete taskInput.dataset.person; taskInput.dataset.task = String(id); taskInput.click(); }
   if (e.target.closest('.swap')) {
     card.classList.add('busy');
     const r = await api('/api/hand/swap', { method: 'POST', json: { taskId: id } }).catch((er) => toast(er.message));
@@ -240,7 +287,7 @@ function addToQueue(files, taskId = null, extra = {}) {
   if (state.settings.uploadsClosed) { toast('Das Hochladen ist beendet'); return; }
   for (const file of files) {
     if (file.type && !file.type.startsWith('image/') && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name)) continue;
-    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
+    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, person: extra.person ?? null, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
     queue.push(item);
     batchTotal++;
   }
@@ -253,7 +300,7 @@ async function restoreQueue() {
     queue.push({ ...s, file: null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(s.blob) });
     batchTotal++;
   }
-  if (saved?.length) { toast(`${saved.length} Foto(s) von vorhin werden noch hochgeladen …`); renderQueue(); pump(); renderHand(); renderRecords(); }
+  if (saved?.length) { toast(`${saved.length} Foto(s) von vorhin werden noch hochgeladen …`); renderQueue(); pump(); renderHand(); renderPersons(); renderRecords(); }
 }
 
 function pump() {
@@ -302,6 +349,7 @@ function send(item) {
     if (item.hash) x.setRequestHeader('X-Hash', item.hash);
     if (item.taken) x.setRequestHeader('X-Taken', String(item.taken));
     if (item.taskId) x.setRequestHeader('X-Task', String(item.taskId));
+    else if (item.person) x.setRequestHeader('X-Person', encodeURIComponent(item.person.name));
     if (item.comment) x.setRequestHeader('X-Comment', encodeURIComponent(item.comment));
     if (item.value !== null && item.value !== undefined) x.setRequestHeader('X-Value', String(item.value));
     x.timeout = 15 * 60 * 1000;
@@ -318,7 +366,7 @@ async function run(item) {
       item.status = 'prep'; renderQueueItem(item);
       item.hash = await sha256(item.file);
       item.blob = await prepare(item.file, state.settings.maxEdge || 3000);
-      if (item.taskId) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
+      if (isGame(item)) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, person: item.person, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
     }
   } catch (e) { return fail(item, e.message || 'Bild nicht lesbar'); }
   item.status = 'up'; item.progress = 0; renderQueueItem(item);
@@ -340,7 +388,7 @@ function succeed(item, data) {
   item.file = null; item.blob = null;
   renderQueueItem(item); updatePill();
   if (data?.notice) toast(data.notice, 5000);
-  else if (data?.duplicate && !item.taskId) { /* still */ }
+  else if (data?.duplicate && !isGame(item)) { /* still */ }
   else if (data?.pending) toast('Danke! Dein Foto erscheint, sobald es freigegeben ist.');
   if (item.taskId) {
     const t = state.hand.find((h) => h.id === item.taskId);
@@ -348,6 +396,10 @@ function succeed(item, data) {
     if (card && !data?.notice) card.classList.add('done-anim');
     if (t && !data?.notice) toast(`Geschafft! +${t.points} ${t.points === 1 ? 'Punkt' : 'Punkte'} 🎉`);
     setTimeout(loadHand, card ? 550 : 0);
+  } else if (item.person) {
+    const pts = state.settings.personPoints ?? 1;
+    if (!data?.notice && !data?.pending) toast(`Foto mit ${item.person.name}! +${pts} für dich und ${item.person.name} 🎉`);
+    setTimeout(loadHand, 300);
   }
   if (data?.photo && !data.duplicate) addToGallery(data.photo, true);
 }
@@ -356,13 +408,13 @@ function fail(item, msg) {
   idb.del(item.id);
   renderQueueItem(item); updatePill();
   toast(`Upload fehlgeschlagen: ${msg}`, 5000);
-  if (item.taskId) { renderHand(); renderRecords(); }
+  if (isGame(item)) { renderHand(); renderPersons(); renderRecords(); }
 }
 
 const STATE_TEXT = { wait: 'wartet', prep: 'bereitet vor', up: 'lädt …', retry: 'Netz? neuer Versuch', done: '✓', error: 'Fehler' };
 function renderQueue() {
   const el = $('#queue-list');
-  el.innerHTML = queue.filter((q) => !q.taskId).slice().reverse().map((q) => `<div class="q-item" id="q-${q.id}"><img src="${q.thumb}" alt="" loading="lazy"><div class="q-bar"></div><div class="q-state"></div></div>`).join('');
+  el.innerHTML = queue.filter((q) => !isGame(q)).slice().reverse().map((q) => `<div class="q-item" id="q-${q.id}"><img src="${q.thumb}" alt="" loading="lazy"><div class="q-bar"></div><div class="q-state"></div></div>`).join('');
   for (const q of queue) renderQueueItem(q);
 }
 function renderQueueItem(q) {
@@ -394,7 +446,7 @@ async function lockScreen() { try { if (!wakeLock && navigator.wakeLock) { wakeL
 function releaseScreen() { wakeLock?.release().catch(() => {}); wakeLock = null; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pump(); });
 window.addEventListener('beforeunload', (e) => {
-  if (queue.some((q) => !q.taskId && !['done', 'error'].includes(q.status))) { e.preventDefault(); e.returnValue = ''; }
+  if (queue.some((q) => !isGame(q) && !['done', 'error'].includes(q.status))) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // Mehrfachauswahl und Drag & Drop
@@ -467,7 +519,7 @@ function openLightbox(i) {
   $('.lb-img').src = `/img/preview/${p.file}.webp`;
   $('.lb-guest').textContent = p.guest;
   $('.lb-time').textContent = timeAgo(p.at);
-  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : '';
+  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : '';
   $('.lb-comment').textContent = p.comment ?? '';
   $('.lb-edit').hidden = !p.mine;
   $('.lb-edit span').textContent = p.comment ? 'Kommentar' : 'Kommentieren';
@@ -533,6 +585,7 @@ function connectStream() {
     if (!lb.hidden && state.lbIndex === i) openLightbox(i);
   });
   es.addEventListener('tasks', refreshHandSoon);
+  es.addEventListener('persons', refreshHandSoon);
   es.addEventListener('leaderboard', () => { if (state.tab === 'ranking') loadRanking(); });
   es.addEventListener('event', async () => { try { const d = await api('/api/event'); setEvent(d); } catch { /* egal */ } });
 }

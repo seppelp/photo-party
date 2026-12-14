@@ -11,8 +11,8 @@ import { cleanQr3dOptions, layoutQr3d, qr3mf, qr3dPreviewSvg, printHint } from '
 import {
   db, now, seedLibrary, upgradeRecords, taskKind, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
   boxGalleryAllowed, BOX_GALLERY_HOSTS, createGuest, guestByToken, renameGuest, cleanName, listGuests, setGuestBlocked, listPools, createPool, deletePool,
-  addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest, startDbSnapshots } from './db.ts';
-import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest } from './bingo.ts';
+  addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest, startDbSnapshots, nameKey } from './db.ts';
+import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest, personHand, checkPersonForUpload, reportGone, goneState, clearGone } from './bingo.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
   fileFor, renderImage, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind,
@@ -138,12 +138,12 @@ function publicEvent(ev: EventRow) {
 function guestSettings(ev: EventRow) {
   const s = ev.settings;
   const closed = !!s.uploadUntil && new Date().toISOString().slice(0, 10) > s.uploadUntil;
-  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab };
+  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints };
 }
 const photoView = (p: any, g: Guest | null) => ({
   id: p.id, file: p.file, w: p.width, h: p.height, source: p.source, guest: p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast',
   task: p.task ?? null, points: p.points ?? null, at: p.taken_at || p.created_at, mine: !!g && p.guest_id === g.id, pending: !p.approved,
-  comment: p.comment ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
+  comment: p.comment ?? null, person: p.person ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
 });
 /** Zahl wie „94“ oder „2,5“ samt Einheit. */
 const fmtValue = (v: number, unit: string) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
@@ -174,6 +174,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       if (!name) return err(req, res, 400, 'Bitte gib deinen Namen ein (max. 40 Zeichen)');
       succeeded(key);
       const { guest, token } = createGuest(ev.id, name);
+      broadcast(ev.id, 'persons');   // neuer Name für die „Foto mit …“-Aufgaben der anderen
       return json(req, res, 200, { guest: { id: guest.id, name: guest.name } }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, token, 180 * 24 * 3600) });
     }
     if (!g) return err(req, res, 401, 'nicht angemeldet');
@@ -187,7 +188,17 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       return json(req, res, 200, { guest: { id: g.id, name } });
     }
     if (pathname === '/api/logout' && method === 'POST') return json(req, res, 200, { ok: true }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, '', 0) });
-    if (pathname === '/api/hand' && method === 'GET') return json(req, res, 200, { hand: hand(ev, g), records: records(ev, g), stats: guestStats(ev, g) });
+    if (pathname === '/api/hand' && method === 'GET') {
+      const ph = personHand(ev, g);
+      return json(req, res, 200, { hand: hand(ev, g), records: records(ev, g), persons: ph.persons, personPool: ph.pool, stats: guestStats(ev, g) });
+    }
+    if (pathname === '/api/persons/gone' && method === 'POST') {
+      const b = await readJson(req).catch(() => null);
+      if (typeof b?.key !== 'string' || !reportGone(ev, g, b.key)) return err(req, res, 400, 'Diese Person gibt es nicht');
+      broadcast(ev.id, 'persons');
+      const ph = personHand(ev, g);
+      return json(req, res, 200, { persons: ph.persons, personPool: ph.pool });
+    }
     if (pathname === '/api/hand/reroll' && method === 'POST') return json(req, res, 200, { hand: reroll(ev, g) });
     if (pathname === '/api/hand/swap' && method === 'POST') {
       const b = await readJson(req).catch(() => null);
@@ -286,7 +297,18 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
   const value = rawValue !== '' && Number.isFinite(Number(rawValue)) && Math.abs(Number(rawValue)) < 1e7 ? Number(rawValue) : null;
   let taskId: number | null = null; let notice: string | null = null;
   let rec: { dir: string; unit: string; before: any } | null = null;
+  let person: { name: string; key: string; guestId: number; pairKey: string } | null = null;
   const t = Number(req.headers['x-task'] ?? 0);
+  let rawPerson = '';
+  try { rawPerson = decodeURIComponent(String(req.headers['x-person'] ?? '')).slice(0, 80); } catch { /* ungültig kodiert */ }
+  if (g && !t && rawPerson.trim()) {
+    const r = checkPersonForUpload(ev, g, rawPerson);
+    if (typeof r === 'string') notice = `${r} – dein Foto ist trotzdem in der Galerie.`;
+    else {
+      person = r;
+      if (r.again) notice = `Mit ${r.name} gibt es schon ein gemeinsames Foto – dieses ist in der Galerie, Punkte gibt es je Paar aber nur einmal.`;
+    }
+  }
   if (g && t) {
     const r = checkTaskForUpload(ev, g, t);
     if (typeof r === 'string') notice = r;
@@ -298,12 +320,15 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     }
   }
   let saved;
-  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null }); }
+  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person }); }
   catch (e) { console.error('Bild nicht lesbar:', (e as Error).message); return err(req, res, 422, 'Dieses Bild konnte nicht gelesen werden'); }
   if (saved.duplicate) {
     // Dasselbe Bild nochmal, jetzt aber für eine Aufgabe: Aufgabe nachtragen, wenn das Bild noch keine hat
     if (g && taskId) {
       const r = db.prepare('UPDATE photos SET task_id = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL').run(taskId, saved.id, g.id);
+      if (r.changes) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
+    } else if (g && person) {
+      const r = db.prepare('UPDATE photos SET person = ?, person_key = ?, person_guest_id = ?, pair_key = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL AND person IS NULL').run(person.name, person.key, person.guestId, person.pairKey, saved.id, g.id);
       if (r.changes) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
     }
     return json(req, res, 200, { id: saved.id, duplicate: true, notice });
@@ -319,7 +344,7 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     else notice = `Der Rekord liegt bei ${fmtValue(best.value, rec.unit)} (${best.guest}) – leider nicht übertroffen. Dein Foto ist trotzdem in der Galerie.`;
   }
   if (p.approved) broadcast(ev.id, 'photo', photoView(p, null));
-  if (taskId) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
+  if (taskId || person) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
   return json(req, res, 201, { id: saved.id, duplicate: false, notice, record, pending: !p.approved, photo: photoView(p, g) });
 }
 
@@ -545,7 +570,19 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     broadcast(ev.id, 'tasks'); broadcast(ev.id, 'leaderboard');
     return json(req, res, 200, { ok: true });
   }
-  if (sub === '/guests' && method === 'GET') return json(req, res, 200, { guests: listGuests(ev.id), leaderboard: leaderboard(ev, 100) });
+  if (sub === '/guests' && method === 'GET') {
+    const gs = goneState(ev);
+    const guests = (listGuests(ev.id) as any[]).map((x) => { const k = nameKey(x.name); return { ...x, goneReports: gs.counts.get(k) ?? 0, gone: gs.gone.has(k) }; });
+    return json(req, res, 200, { guests, goneThreshold: ev.settings.goneReports, leaderboard: leaderboard(ev, 100) });
+  }
+  let gm = /^\/guests\/(\d+)\/gone$/.exec(sub);
+  if (gm && method === 'DELETE') {
+    const x = db.prepare('SELECT name FROM guests WHERE id = ? AND event_id = ?').get(Number(gm[1]), ev.id) as any;
+    if (!x) return err(req, res, 404, 'Gast nicht gefunden');
+    clearGone(ev, nameKey(x.name));
+    broadcast(ev.id, 'persons');
+    return json(req, res, 200, { ok: true });
+  }
   pm = /^\/guests\/(\d+)$/.exec(sub);
   if (pm && method === 'PATCH') {
     const b = await readJson(req).catch(() => ({}));

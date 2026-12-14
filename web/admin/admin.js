@@ -321,6 +321,9 @@ function renderSettings() {
         <div class="form-grid">
           <label>Sichtbare Aufgaben je Gast<input type="number" name="handSize" min="1" max="6" value="${s.handSize}"></label>
           <label>Diashow: Sekunden je Bild<input type="number" name="slideshowSeconds" min="3" max="60" value="${s.slideshowSeconds}"></label>
+          <label>„Foto mit …“: Namen je Gast<input type="number" name="personTasks" min="0" max="6" value="${s.personTasks ?? 2}"><small class="muted">Eigener Bereich mit Namen anderer angemeldeter Gäste (nicht tauschbar); 0 = aus.</small></label>
+          <label>„Nicht mehr da“ nach … Meldungen<input type="number" name="goneReports" min="1" max="20" value="${s.goneReports ?? 3}"><small class="muted">So viele verschiedene Gäste müssen eine Person als nicht mehr da melden, bis sie aus allen Listen fällt. Ist sie danach wieder aktiv, kommt sie automatisch zurück.</small></label>
+          <label>Punkte je „Foto mit …“<input type="number" name="personPoints" min="1" max="10" value="${s.personPoints ?? 1}"><small class="muted">Für beide, je Paar einmal: Wer zusammen ein Foto hat, bekommt sich gegenseitig nicht mehr vorgeschlagen. Wer selten drauf ist, kommt zuerst dran.</small></label>
         </div>
       </fieldset>
       <div class="savebar"><button class="btn primary" type="submit">Speichern</button><span class="muted small" id="save-state"></span></div>
@@ -359,6 +362,7 @@ function renderSettings() {
         startTab: f.startTab.value, visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
         guestTasks: f.guestTasks.checked, leaderboard: f.leaderboard.checked, maxEdge: Number(f.maxEdge.value), uploadUntil: f.uploadUntil.value,
         handSize: Number(f.handSize.value), slideshowSeconds: Number(f.slideshowSeconds.value),
+        personTasks: Number(f.personTasks.value), personPoints: Number(f.personPoints.value), goneReports: Number(f.goneReports.value),
       },
     };
     try { S.current = await api(`/api/admin/events/${ev.id}`, { method: 'PUT', json: body }); await loadEvents(); renderEvent(); toast('Gespeichert ✓'); }
@@ -456,7 +460,7 @@ async function loadPhotos(reset) {
 const modTile = (p) => `<div class="mod ${p.hidden ? 'is-hidden' : ''} ${!p.approved && !p.hidden ? 'is-pending' : ''}" data-id="${p.id}">
   <img src="/admin-img/${S.current.id}/thumb/${p.file}.webp" loading="lazy" alt="" data-full="/admin-img/${S.current.id}/preview/${p.file}.webp">
   ${p.hidden ? '<span class="mod-flag">Ausgeblendet</span>' : !p.approved ? '<span class="mod-flag">Wartet auf Freigabe</span>' : ''}
-  <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `${p.record ? '🏆' : '🎯'} ${esc(p.task)}${p.record && p.value !== null ? ` · ${esc(String(p.value).replace('.', ','))} ${esc(p.unit ?? '')}` : ''}` : timeAgo(p.created_at)}</span>
+  <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `${p.record ? '🏆' : '🎯'} ${esc(p.task)}${p.record && p.value !== null ? ` · ${esc(String(p.value).replace('.', ','))} ${esc(p.unit ?? '')}` : ''}` : p.person ? `👥 mit ${esc(p.person)}` : timeAgo(p.created_at)}</span>
     ${p.comment ? `<span class="mod-comment" title="${esc(p.comment)}">${icon('message')}${esc(p.comment)}</span>` : ''}</div>
   <div class="btns">
     ${!p.approved ? `<button data-a="approve" title="Freigeben" aria-label="Freigeben">${icon('check')}Freigeben</button>` : ''}
@@ -484,9 +488,17 @@ async function renderGuests() {
   const r = await api(`/api/admin/events/${ev.id}/guests`);
   const pts = new Map(r.leaderboard.map((x) => [x.id, x]));
   $('#tab').innerHTML = `<p class="help-line" style="margin-bottom:12px">${r.guests.length} Anmeldungen · Gesperrte Gäste können nichts mehr hochladen und fallen aus der Rangliste.</p>
-    <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>Gesperrt</th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>„Nicht mehr da“</th><th>Gesperrt</th></tr></thead><tbody>
     ${r.guests.map((g) => `<tr data-id="${g.id}" class="${g.blocked ? 'hidden-row' : ''}"><td><span class="guest-cell"><span class="avatar sm">${esc(initial(g.name))}</span><b>${esc(g.name)}</b></span></td><td class="num">${g.photos}</td><td class="num">${pts.get(g.id)?.points ?? 0}</td>
-      <td>${timeAgo(g.last_seen)}</td><td>${timeAgo(g.created_at)}</td><td><input type="checkbox" class="blk switch" ${g.blocked ? 'checked' : ''} aria-label="Gesperrt"></td></tr>`).join('')}</tbody></table></div>`;
+      <td>${timeAgo(g.last_seen)}</td><td>${timeAgo(g.created_at)}</td>
+      <td>${g.goneReports ? `<span class="badge ${g.gone ? 'warn' : ''}">${g.goneReports}/${r.goneThreshold}${g.gone ? ' · ausgeblendet' : ''}</span> <button class="btn ghost small gone-reset" type="button">Zurücksetzen</button>` : '<span class="muted">–</span>'}</td>
+      <td><input type="checkbox" class="blk switch" ${g.blocked ? 'checked' : ''} aria-label="Gesperrt"></td></tr>`).join('')}</tbody></table></div>`;
+  $('tbody', $('#tab')).addEventListener('click', async (e) => {
+    if (!e.target.closest('.gone-reset')) return;
+    const tr = e.target.closest('tr');
+    await api(`/api/admin/events/${ev.id}/guests/${tr.dataset.id}/gone`, { method: 'DELETE' }).catch((er) => toast(er.message));
+    renderGuests();
+  });
   $('tbody', $('#tab')).addEventListener('change', async (e) => {
     if (!e.target.matches('.blk')) return;
     const tr = e.target.closest('tr');

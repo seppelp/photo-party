@@ -123,6 +123,31 @@ if (!colsOf('photos').includes('comment')) {
   db.exec('ALTER TABLE photos ADD COLUMN comment TEXT');
   db.exec('ALTER TABLE photos ADD COLUMN value REAL');
 }
+// Migration: Personen-Aufgaben („Mach ein Foto mit …“). person = Name wie angezeigt, person_key = normalisiert
+if (!colsOf('photos').includes('person')) {
+  db.exec('ALTER TABLE photos ADD COLUMN person TEXT');
+  db.exec('ALTER TABLE photos ADD COLUMN person_key TEXT');
+}
+if (!colsOf('photos').includes('person_guest_id')) db.exec('ALTER TABLE photos ADD COLUMN person_guest_id INTEGER REFERENCES guests(id) ON DELETE SET NULL');
+// pair_key = beide Namensschlüssel sortiert ("anna|ben"): ein Paar zählt nur einmal, egal wer fotografiert
+if (!colsOf('photos').includes('pair_key')) db.exec('ALTER TABLE photos ADD COLUMN pair_key TEXT');
+db.exec(`
+CREATE INDEX IF NOT EXISTS photos_person ON photos(event_id, person_key) WHERE person_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS person_gone (
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  person_key TEXT NOT NULL,
+  reporter_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (reporter_id, person_key)
+);
+CREATE TABLE IF NOT EXISTS person_hand (
+  guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  person_key TEXT NOT NULL,
+  dealt_at TEXT NOT NULL,
+  PRIMARY KEY (guest_id, person_key)
+);`);
+/** Vergleichsschlüssel für Namen: „Tante  Gabi“ = „tante gabi“. */
+export const nameKey = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('de');
 
 export const now = () => new Date().toISOString();
 export const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
@@ -143,11 +168,14 @@ export interface Settings {
   boxGalleryUrl: string;       // Galerie der Fotobox (z. B. all-inkl), wird regelmäßig abgeglichen; leer = aus
   slideshowSeconds: number;
   startTab: 'bingo' | 'share'; // Startseite der Gäste nach dem Anmelden
+  personTasks: number;         // „Foto mit …“: so viele Namen sieht jeder Gast gleichzeitig (0 = aus)
+  personPoints: number;        // Punkte je „Foto mit …“-Paar – für beide, je Paar nur einmal (erstes Foto zählt)
+  goneReports: number;         // so viele „nicht mehr da“-Meldungen verschiedener Gäste blenden eine Person aus
 }
 export const DEFAULT_THEME: Theme = { primary: '#7a5c4f', accent: '#c9a27e', bg: '#fbf7f2', text: '#2e2723', font: 'elegant' };
 export const DEFAULT_SETTINGS: Settings = {
   visibility: 'all', premoderate: false, guestDownload: true, handSize: 4, guestTasks: true, leaderboard: true,
-  maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo',
+  maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo', personTasks: 2, personPoints: 1, goneReports: 3,
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -167,6 +195,9 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
     if (u === '' || boxGalleryAllowed(u)) out.boxGalleryUrl = u === '' ? '' : u.replace(/\/?(index\.php)?$/, '/');
   }
   if (Number.isInteger(s?.handSize)) out.handSize = Math.min(6, Math.max(1, s.handSize));
+  if (Number.isInteger(s?.personTasks)) out.personTasks = Math.min(6, Math.max(0, s.personTasks));
+  if (Number.isInteger(s?.personPoints)) out.personPoints = Math.min(10, Math.max(1, s.personPoints));
+  if (Number.isInteger(s?.goneReports)) out.goneReports = Math.min(20, Math.max(1, s.goneReports));
   if (Number.isInteger(s?.maxEdge)) out.maxEdge = Math.min(8000, Math.max(1024, s.maxEdge));
   if (Number.isInteger(s?.slideshowSeconds)) out.slideshowSeconds = Math.min(60, Math.max(3, s.slideshowSeconds));
   if (typeof s?.uploadUntil === 'string' && (s.uploadUntil === '' || /^\d{4}-\d{2}-\d{2}$/.test(s.uploadUntil))) out.uploadUntil = s.uploadUntil;

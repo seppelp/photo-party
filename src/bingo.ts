@@ -1,7 +1,7 @@
 // Foto-Bingo: jeder Gast hat eine „Hand“ mit N Aufgaben. Erledigt = Foto mit dieser Aufgabe hochgeladen.
 // Aufgaben mit once=1 verschwinden für alle, sobald jemand sie erledigt hat. Spätere Fotos werden noch
 // angenommen, Punkte gibt es aber nur für das erste.
-import { db, now, cleanTaskText, type EventRow, type Guest } from './db.ts';
+import { db, now, cleanTaskText, nameKey, type EventRow, type Guest } from './db.ts';
 
 export interface HandTask { id: number; text: string; points: number; once: number; by: string | null }
 
@@ -104,19 +104,36 @@ const SCORED = `
       AND ((t.record IS NOT NULL AND p.value IS NOT NULL) OR (t.record IS NULL AND t.once = 1))
   ) WHERE rn = 1`;
 
-/** Rangliste: Punkte = Summe der Punkte aller erledigten Aufgaben (je Aufgabe einmal) plus gehaltene Rekorde. */
+/** „Foto mit …“: je Paar zählt nur das erste sichtbare Foto (fällt es weg, rückt das nächste nach). */
+const FIRST_PAIRS = `
+  SELECT guest_id, person_guest_id FROM (
+    SELECT p.guest_id, p.person_guest_id, ROW_NUMBER() OVER (PARTITION BY p.pair_key ORDER BY p.id) AS rn
+    FROM photos p JOIN guests gg ON gg.id = p.guest_id
+    WHERE p.event_id = $ev AND p.pair_key IS NOT NULL AND p.hidden = 0 AND p.approved = 1 AND gg.blocked = 0
+  ) WHERE rn = 1`;
+
+/** Punkte je (Gast, erledigte Sache): Aufgaben/Rekorde aus SCORED; bei „Foto mit …“ bekommen beide Punkte, je Paar
+ *  einmal (kind = 'pictured' – fotografiert worden – zählt nicht als erledigte Aufgabe). */
+const POINTS = `
+  SELECT d.guest_id, t.points AS pts, 'task' AS kind FROM (${SCORED}) d JOIN tasks t ON t.id = d.task_id
+  UNION ALL
+  SELECT guest_id, $pp, 'person' FROM (${FIRST_PAIRS})
+  UNION ALL
+  SELECT person_guest_id, $pp, 'pictured' FROM (${FIRST_PAIRS}) WHERE person_guest_id IS NOT NULL`;
+
+/** Rangliste: erledigte Aufgaben (je Aufgabe einmal), gehaltene Rekorde und fotografierte Personen. */
 export function leaderboard(ev: EventRow, limit = 20) {
-  return db.prepare(`SELECT g.id, g.name, SUM(t.points) AS points, COUNT(*) AS tasks FROM (${SCORED}) d
-    JOIN guests g ON g.id = d.guest_id JOIN tasks t ON t.id = d.task_id
+  return db.prepare(`SELECT g.id, g.name, SUM(x.pts) AS points, SUM(x.kind <> 'pictured') AS tasks FROM (${POINTS}) x
+    JOIN guests g ON g.id = x.guest_id
     WHERE g.blocked = 0
-    GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT $limit`).all({ ev: ev.id, limit });
+    GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT $limit`).all({ ev: ev.id, pp: ev.settings.personPoints, limit });
 }
 
 export function guestStats(ev: EventRow, g: Guest) {
   const s = db.prepare(`SELECT COUNT(*) AS photos FROM photos WHERE guest_id = ?`).get(g.id) as any;
-  const p = db.prepare(`SELECT COALESCE(SUM(t.points), 0) AS points, COUNT(*) AS tasks FROM (${SCORED}) d
-    JOIN tasks t ON t.id = d.task_id WHERE d.guest_id = $g`).get({ ev: ev.id, g: g.id }) as any;
-  return { photos: s.photos, points: p.points, tasks: p.tasks };
+  const p = db.prepare(`SELECT COALESCE(SUM(x.pts), 0) AS points, COALESCE(SUM(x.kind <> 'pictured'), 0) AS tasks, COALESCE(SUM(x.kind = 'pictured'), 0) AS pictured FROM (${POINTS}) x WHERE x.guest_id = $g`)
+    .get({ ev: ev.id, pp: ev.settings.personPoints, g: g.id }) as any;
+  return { photos: s.photos, points: p.points, tasks: p.tasks, pictured: p.pictured };
 }
 
 /** Bestes Rekordfoto einer Aufgabe (oder null). */
@@ -135,4 +152,106 @@ export function records(ev: EventRow, g: Guest | null) {
       return { id: t.id, text: t.text, points: t.points, dir: t.record, unit: t.unit,
         best: b ? { value: b.value, guest: b.guest, file: b.file, mine: !!g && b.guest_id === g.id, comment: b.comment } : null };
     });
+}
+
+/* ---------- Personen-Aufgaben: „Mach ein Foto mit …“ ----------
+   Pool = alle angemeldeten, nicht gesperrten Gäste der Feier (gleiche Namen zählen als eine Person), ohne einen selbst.
+   Jeder Gast sieht personTasks Namen, tauschen geht nicht. Jedes Paar gibt es nur einmal: Hat Anna mit Ben ein Foto,
+   bekommt weder Anna Ben noch Ben Anna noch einmal vorgeschlagen; beide bekommen dafür einmal Punkte.
+   Bevorzugt kommen Personen, die bisher selten fotografiert oder ausgeteilt wurden – damit möglichst jeder drankommt. */
+export interface PersonCard { key: string; name: string }
+
+export const pairKey = (a: string, b: string) => [a, b].sort().join('|');
+
+/** key -> { Anzeigename, Gast-ID (bei gleichen Namen der zuerst angemeldete) }. forHand: ohne als „nicht mehr da“
+ *  gemeldete Personen und ohne die, die dieser Gast selbst gemeldet hat. */
+function personPool(ev: EventRow, g: Guest, forHand = false): Map<string, { name: string; id: number }> {
+  const pool = new Map<string, { name: string; id: number }>();
+  const me = nameKey(g.name);
+  for (const r of db.prepare('SELECT id, name FROM guests WHERE event_id = ? AND blocked = 0 ORDER BY id').all(ev.id) as any[]) {
+    const k = nameKey(r.name);
+    if (k && k !== me && !pool.has(k)) pool.set(k, { name: r.name.replace(/\s+/g, ' ').trim(), id: r.id });
+  }
+  if (forHand) {
+    const gone = goneState(ev);
+    for (const k of [...pool.keys()]) if (gone.gone.has(k) || gone.byReporter.get(g.id)?.has(k)) pool.delete(k);
+  }
+  return pool;
+}
+
+/* ---------- „Nicht mehr da“ ----------
+   Gäste können eine vorgeschlagene Person als nicht mehr auf der Feier melden. Eine Meldung zählt nur, solange sie
+   neuer ist als das letzte Lebenszeichen der Person (App benutzt oder mit ihr fotografiert) – taucht sie wieder auf,
+   ist sie automatisch zurück. Ab goneReports gültigen Meldungen verschiedener Gäste fällt sie für alle aus der Liste. */
+function lastActivity(ev: EventRow): Map<string, string> {
+  const last = new Map<string, string>();
+  const bump = (k: string, t: string) => { if (t && (!last.has(k) || t > last.get(k)!)) last.set(k, t); };
+  for (const r of db.prepare('SELECT name, last_seen FROM guests WHERE event_id = ?').all(ev.id) as any[]) bump(nameKey(r.name), r.last_seen);
+  for (const r of db.prepare('SELECT person_key AS k, MAX(created_at) AS t FROM photos WHERE event_id = ? AND person_key IS NOT NULL GROUP BY person_key').all(ev.id) as any[]) bump(r.k, r.t);
+  return last;
+}
+
+export function goneState(ev: EventRow): { counts: Map<string, number>; gone: Set<string>; byReporter: Map<number, Set<string>> } {
+  const last = lastActivity(ev);
+  const counts = new Map<string, number>(), byReporter = new Map<number, Set<string>>();
+  for (const r of db.prepare(`SELECT pg.person_key AS k, pg.reporter_id AS rid, pg.created_at AS t FROM person_gone pg
+      JOIN guests gg ON gg.id = pg.reporter_id WHERE pg.event_id = ? AND gg.blocked = 0`).all(ev.id) as any[]) {
+    if (r.t <= (last.get(r.k) ?? '')) continue;            // Person war danach noch aktiv – Meldung verfallen
+    counts.set(r.k, (counts.get(r.k) ?? 0) + 1);
+    if (!byReporter.has(r.rid)) byReporter.set(r.rid, new Set());
+    byReporter.get(r.rid)!.add(r.k);
+  }
+  const gone = new Set([...counts].filter(([, n]) => n >= ev.settings.goneReports).map(([k]) => k));
+  return { counts, gone, byReporter };
+}
+
+/** Gast meldet eine Person als nicht mehr da; sie verschwindet sofort aus seiner eigenen Liste. */
+export function reportGone(ev: EventRow, g: Guest, key: string): boolean {
+  if (!personPool(ev, g).has(key)) return false;
+  db.prepare('INSERT OR REPLACE INTO person_gone (event_id, person_key, reporter_id, created_at) VALUES (?, ?, ?, ?)').run(ev.id, key, g.id, now());
+  db.prepare('DELETE FROM person_hand WHERE guest_id = ? AND person_key = ?').run(g.id, key);
+  return true;
+}
+
+/** Verwaltung: Meldungen zu einer Person zurücksetzen. */
+export const clearGone = (ev: EventRow, key: string) => db.prepare('DELETE FROM person_gone WHERE event_id = ? AND person_key = ?').run(ev.id, key);
+
+/** Mit wem hat dieser Gast schon ein gemeinsames Foto – egal wer fotografiert hat? */
+function pairedWith(ev: EventRow, g: Guest): Set<string> {
+  const me = nameKey(g.name), out = new Set<string>();
+  for (const r of db.prepare(`SELECT DISTINCT pair_key FROM photos WHERE event_id = ? AND pair_key IS NOT NULL AND hidden = 0`).all(ev.id) as any[]) {
+    const [x, y] = String(r.pair_key).split('|');
+    if (x === me) out.add(y); else if (y === me) out.add(x);
+  }
+  return out;
+}
+
+export function personHand(ev: EventRow, g: Guest): { persons: PersonCard[]; pool: number } {
+  const n = ev.settings.personTasks;
+  const pool = personPool(ev, g, true);
+  if (!n) return { persons: [], pool: pool.size };
+  const paired = pairedWith(ev, g);
+  const held = (db.prepare('SELECT person_key AS k FROM person_hand WHERE guest_id = ? ORDER BY dealt_at, rowid').all(g.id) as any[]).map((r) => r.k as string);
+  const del = db.prepare('DELETE FROM person_hand WHERE guest_id = ? AND person_key = ?');
+  const keep: string[] = [];
+  for (const k of held) { if (pool.has(k) && !paired.has(k) && keep.length < n) keep.push(k); else del.run(g.id, k); }
+  if (keep.length < n) {
+    const weight = new Map<string, number>();
+    for (const r of db.prepare(`SELECT person_key AS k, COUNT(*) AS n FROM photos WHERE event_id = ? AND person_key IS NOT NULL AND hidden = 0 GROUP BY person_key`).all(ev.id) as any[]) weight.set(r.k, (weight.get(r.k) ?? 0) + r.n);
+    for (const r of db.prepare(`SELECT h.person_key AS k, COUNT(*) AS n FROM person_hand h JOIN guests gg ON gg.id = h.guest_id WHERE gg.event_id = ? GROUP BY h.person_key`).all(ev.id) as any[]) weight.set(r.k, (weight.get(r.k) ?? 0) + r.n);
+    const cand = shuffle([...pool.keys()].filter((k) => !keep.includes(k) && !paired.has(k)))
+      .sort((a, b) => (weight.get(a) ?? 0) - (weight.get(b) ?? 0));
+    const ins = db.prepare('INSERT OR REPLACE INTO person_hand (guest_id, person_key, dealt_at) VALUES (?, ?, ?)');
+    for (const k of cand.slice(0, n - keep.length)) { ins.run(g.id, k, now()); keep.push(k); }
+  }
+  return { persons: keep.map((k) => ({ key: k, name: pool.get(k)!.name })), pool: pool.size };
+}
+
+/** Foto mit dieser Person zulässig? again = dieses Paar hat schon ein gemeinsames Foto (keine Punkte mehr). */
+export function checkPersonForUpload(ev: EventRow, g: Guest, raw: string): { name: string; key: string; guestId: number; pairKey: string; again: boolean } | string {
+  const key = nameKey(raw), me = nameKey(g.name);
+  if (key === me) return 'Ein Foto mit dir selbst zählt leider nicht 😉';
+  const p = personPool(ev, g).get(key);
+  if (!p) return 'Diese Person ist nicht (mehr) auf der Feier angemeldet';
+  return { name: p.name, key, guestId: p.id, pairKey: pairKey(me, key), again: pairedWith(ev, g).has(key) };
 }

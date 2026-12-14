@@ -238,6 +238,7 @@ input.switch:focus { box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 20%
 .badge.once { background: var(--warning-soft); color: var(--warning); }
 .badge.once::before { content: "⚡"; }
 .badge.by { background: transparent; color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-strong); font-weight: 500; }
+.badge.warn { background: var(--warning-soft); color: var(--warning); }
 .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent-text);
   font: 650 var(--fs-15)/1 var(--font-sans); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 22%, transparent); text-transform: uppercase; }
 .avatar.lg { width: 48px; height: 48px; font-size: var(--fs-20); }

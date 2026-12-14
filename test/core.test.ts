@@ -177,3 +177,80 @@ test('Datenbank-Sicherung ist eine vollständige, lesbare Kopie', async () => {
   assert.equal((copy.prepare('PRAGMA integrity_check').get() as any).integrity_check, 'ok');
   copy.close();
 });
+
+test('„Foto mit …“: jedes Paar einmal, in beide Richtungen, Punkte für beide', async () => {
+  const { db, createEvent, createGuest } = await import('../src/db.ts');
+  const { personHand, checkPersonForUpload, guestStats, leaderboard } = await import('../src/bingo.ts');
+  const ev = createEvent({ slug: 'personen-test', title: 'P', password: 'probe', settings: { personTasks: 2, personPoints: 2 } });
+  if (typeof ev === 'string') throw new Error(ev);
+  const a = createGuest(ev.id, 'Anna').guest;
+  assert.deepEqual(personHand(ev, a).persons, [], 'allein: noch niemand im Pool');
+  createGuest(ev.id, 'anna ');                        // zweites Gerät von Anna: zählt nicht als andere Person
+  const b = createGuest(ev.id, 'Ben').guest;
+  const c = createGuest(ev.id, 'Carla').guest;
+  const h = personHand(ev, a).persons;
+  assert.equal(h.length, 2);
+  assert.ok(!h.some((p) => p.key === 'anna'), 'nie man selbst');
+  assert.deepEqual(personHand(ev, a).persons, h, 'Hand bleibt stabil, solange kein Foto gemacht wurde');
+  assert.equal(typeof checkPersonForUpload(ev, a, 'ANNA'), 'string', 'Foto mit sich selbst zählt nicht');
+  assert.equal(typeof checkPersonForUpload(ev, a, 'Zorro'), 'string');
+  // Anna fotografiert Ben (zweimal) – nur das erste Foto zählt, für beide
+  const shoot = (by: any, name: string) => {
+    const r = checkPersonForUpload(ev, by, name); if (typeof r === 'string') throw new Error(r);
+    db.prepare(`INSERT INTO photos (event_id, guest_id, source, file, created_at, person, person_key, person_guest_id, pair_key)
+      VALUES (?, ?, 'guest', 'x', ?, ?, ?, ?, ?)`).run(ev.id, by.id, new Date().toISOString(), r.name, r.key, r.guestId, r.pairKey);
+    return r;
+  };
+  assert.equal(shoot(a, 'Ben').again, false);
+  assert.equal(shoot(a, 'ben').again, true, 'zweites Foto vom selben Paar');
+  assert.equal(guestStats(ev, a).points, 2); assert.equal(guestStats(ev, b).points, 2);
+  assert.equal(guestStats(ev, b).pictured, 1); assert.equal(guestStats(ev, b).tasks, 0);
+  // Paar ist erledigt – in beide Richtungen
+  assert.ok(!personHand(ev, a).persons.some((p) => p.key === 'ben'));
+  assert.ok(!personHand(ev, b).persons.some((p) => p.key === 'anna'), 'Ben bekommt Anna nicht mehr vorgeschlagen');
+  assert.equal((checkPersonForUpload(ev, b, 'Anna') as any).again, true, 'auch umgekehrt keine Punkte mehr');
+  // Ben fotografiert Carla: neues Paar zählt
+  shoot(b, 'Carla');
+  assert.equal(guestStats(ev, b).points, 4); assert.equal(guestStats(ev, c).points, 2);
+  assert.deepEqual(leaderboard(ev).map((x: any) => [x.name, x.points]), [['Ben', 4], ['Anna', 2], ['Carla', 2]]);
+  // Alle Paare durch: Anna hat noch Carla, Ben hat niemanden mehr
+  assert.deepEqual(personHand(ev, a).persons.map((p) => p.key), ['carla']);
+  const hb = personHand(ev, b);
+  assert.deepEqual(hb.persons, []); assert.equal(hb.pool, 2);
+  // Gesperrte Gäste fliegen raus; ihr Paar zählt dann nicht mehr
+  db.prepare('UPDATE guests SET blocked = 1 WHERE id = ?').run(a.id);
+  assert.equal(guestStats(ev, b).points, 2, 'Paar mit gesperrter Anna zählt nicht mehr');
+});
+
+test('„Nicht mehr da“: eigene Liste sofort, ab Schwelle für alle, zurück bei Aktivität', async () => {
+  const { db, createEvent, createGuest } = await import('../src/db.ts');
+  const { personHand, reportGone, goneState, clearGone } = await import('../src/bingo.ts');
+  const ev = createEvent({ slug: 'weg-test', title: 'W', password: 'probe', settings: { personTasks: 5, goneReports: 2 } });
+  if (typeof ev === 'string') throw new Error(ev);
+  const past = new Date(Date.now() - 3600_000).toISOString();
+  const [a, b, c, d] = ['Anna', 'Ben', 'Carla', 'Dirk'].map((n) => createGuest(ev.id, n).guest);
+  db.prepare('UPDATE guests SET last_seen = ? WHERE event_id = ?').run(past, ev.id);
+  const keys = (g: any) => personHand(ev, g).persons.map((p) => p.key).sort();
+  assert.deepEqual(keys(a), ['ben', 'carla', 'dirk']);
+  assert.equal(reportGone(ev, a, 'zorro'), false);
+  assert.ok(reportGone(ev, a, 'dirk'));
+  assert.deepEqual(keys(a), ['ben', 'carla'], 'eigene Meldung wirkt sofort');
+  assert.ok(keys(b).includes('dirk'), 'eine Meldung reicht noch nicht für alle');
+  reportGone(ev, b, 'dirk');
+  assert.ok(goneState(ev).gone.has('dirk'));
+  assert.ok(!keys(c).includes('dirk'), 'ab zwei Meldungen für alle weg');
+  // Dirk benutzt die App wieder -> Meldungen verfallen, er ist zurück
+  db.prepare('UPDATE guests SET last_seen = ? WHERE id = ?').run(new Date(Date.now() + 1000).toISOString(), d.id);
+  assert.ok(keys(c).includes('dirk')); assert.ok(keys(a).includes('dirk'));
+  // Erneut gemeldet, dann mit Dirk fotografiert -> zurück
+  const later = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+  db.prepare('UPDATE person_gone SET created_at = ? WHERE person_key = ?').run(later(5), 'dirk');
+  assert.ok(!keys(c).includes('dirk'));
+  db.prepare(`INSERT INTO photos (event_id, guest_id, source, file, created_at, person, person_key) VALUES (?, ?, 'guest', 'x', ?, 'Dirk', 'dirk')`).run(ev.id, c.id, later(10));
+  assert.ok(goneState(ev).gone.size === 0, 'Foto mit Dirk = Lebenszeichen');
+  // Verwaltung setzt zurück
+  db.prepare('UPDATE person_gone SET created_at = ? WHERE person_key = ?').run(later(20), 'dirk');
+  assert.ok(goneState(ev).gone.has('dirk'));
+  clearGone(ev, 'dirk');
+  assert.equal(goneState(ev).counts.get('dirk'), undefined);
+});
