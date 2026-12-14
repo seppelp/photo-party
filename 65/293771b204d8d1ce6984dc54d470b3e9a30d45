@@ -1,0 +1,34 @@
+docs/legal/Partnervertrag-Location.md
+  s_6f40dab031c5e4::t_c2279cb96d73be 1-64
+docs/legal/README.md
+  s_6f40dab031c5e4::t_bd7c3bafdf6ca6 1-51
+docs/legal/AVV.md
+  s_6f40dab031c5e4::t_bd7c3bafdf6ca6 1-98
+docs/legal/TOM.md
+  s_6f40dab031c5e4::t_80962c2c339be2 1-62,64-66
+  s_6f40dab031c5e4::t_c2279cb96d73be 63
+docs/legal/Unterauftragsverarbeiter.md
+  s_6f40dab031c5e4::t_80962c2c339be2 1-11
+docs/legal/AGB-Endkunden.md
+  s_6f40dab031c5e4::t_345d0fada4c004 1-78
+docs/legal/Datenschutz-Gaeste.md
+  s_6f40dab031c5e4::t_10ef77181cd0d4 1-20
+docs/legal/Hinweise-Gastgeber.md
+  s_6f40dab031c5e4::t_81157feac23341 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "65293771b204d8d1ce6984dc54d470b3e9a30d45",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
