@@ -1,0 +1,45 @@
+docs/legal/README.md
+  s_6f40dab031c5e4::t_7e9ee56b3a9479 29-41,44-66
+web/shop/shop.css
+  s_6f40dab031c5e4::t_5e9c8ccac0ecc5 35
+docs/KOMMERZIELL.md
+  s_6f40dab031c5e4::t_9c60d3b70d9bfc 1,7-16,20-31,33,35-42,44-70,74-75,77-80,84-86,88-89,91,93-100,102,104,106,108
+deploy/.env.example
+  s_6f40dab031c5e4::t_70f9ec448250e0 19,21-22,24-31,33,35-54
+src/shop.ts
+  s_6f40dab031c5e4::t_efaa5c612f8a96 21
+  s_6f40dab031c5e4::t_c846220a41c3da 54
+src/mail.ts
+  s_6f40dab031c5e4::t_70f9ec448250e0 2
+test/commercial.test.ts
+  s_6f40dab031c5e4::t_cadc7341ce04d9 161-181
+src/orders.ts
+  s_6f40dab031c5e4::t_a89d11ba0cfa65 44
+  s_6f40dab031c5e4::t_844a29de1fa15c 6,48-55,57-63,79-82,107-115
+src/legal.ts
+  s_6f40dab031c5e4::t_5e9c8ccac0ecc5 94-95,97-98
+  s_6f40dab031c5e4::t_70f9ec448250e0 107
+web/shop/konto.js
+  s_6f40dab031c5e4::t_25311d8e1d2a18 35,38
+  s_6f40dab031c5e4::t_b70f3cc653dd13 233-235,242-246,272,274,285
+  s_6f40dab031c5e4::t_a89d11ba0cfa65 8,205,298
+  s_6f40dab031c5e4::t_cadc7341ce04d9 238
+deploy/compose.yaml
+  s_6f40dab031c5e4::t_70f9ec448250e0 26-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca280e88c6d781673b31ac1400a53540557bb099",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
