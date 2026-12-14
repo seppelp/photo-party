@@ -1,0 +1,72 @@
+web/guest/index.html
+  s_6f40dab031c5e4::t_78ba388812c77b 47,59,165-169
+  s_6f40dab031c5e4::t_48fef6dc5ba298 157
+web/admin/gaestebuch.css
+  s_6f40dab031c5e4::t_231add29fe2e06 26
+src/tenants.ts
+  s_6f40dab031c5e4::t_05dae6505798b7 174-176
+  s_6f40dab031c5e4::t_48fef6dc5ba298 37,51,53-55
+  s_6f40dab031c5e4::t_019432d60fca96 46,67,104-105
+web/admin/admin.css
+  s_6f40dab031c5e4::t_48fef6dc5ba298 338
+web/booking/booking.js
+  s_6f40dab031c5e4::t_48fef6dc5ba298 6,38
+  s_6f40dab031c5e4::t_6cf156905af074 44-45,58,67,94
+web/guest/diashow.css
+  s_6f40dab031c5e4::t_78ba388812c77b 92-95
+src/cli.ts
+  s_6f40dab031c5e4::t_231add29fe2e06 1-2,5-7,9-10,12,36-48,50
+test/scoping.e2e.ts
+  s_6f40dab031c5e4::t_32ce86c796783f 62-64,67-72
+src/server.ts
+  s_6f40dab031c5e4::t_732f883afdc0ad 26,154-156,379-380,588-589,683-687,690,747-748,759
+  s_6f40dab031c5e4::t_231add29fe2e06 586
+  s_6f40dab031c5e4::t_48fef6dc5ba298 157,201,363
+web/admin/gaestebuch.js
+  s_6f40dab031c5e4::t_231add29fe2e06 20
+web/guest/style.css
+  s_6f40dab031c5e4::t_05dae6505798b7 310
+  s_6f40dab031c5e4::t_78ba388812c77b 300-309
+web/guest/diashow.js
+  s_6f40dab031c5e4::t_78ba388812c77b 15
+web/admin/karten.css
+  s_6f40dab031c5e4::t_231add29fe2e06 35-36
+web/guest/diashow.html
+  s_6f40dab031c5e4::t_78ba388812c77b 51
+web/admin/karten.js
+  s_6f40dab031c5e4::t_231add29fe2e06 23
+test/locations.test.ts
+  s_6f40dab031c5e4::t_05dae6505798b7 163-167,187
+  s_6f40dab031c5e4::t_32ce86c796783f 57-60,78-79,93,99,111,168-186
+src/booking.ts
+  s_6f40dab031c5e4::t_732f883afdc0ad 10,51,63-67,160
+src/db.ts
+  s_6f40dab031c5e4::t_48fef6dc5ba298 207,224,239
+web/admin/admin.js
+  s_6f40dab031c5e4::t_6cf156905af074 93,98,114,288,909
+  s_6f40dab031c5e4::t_48fef6dc5ba298 143,169,349-350,409,724,885
+src/retention.ts
+  s_6f40dab031c5e4::t_019432d60fca96 7-9,127-156
+web/admin/index.html
+  s_6f40dab031c5e4::t_6cf156905af074 84
+web/guest/app.js
+  s_6f40dab031c5e4::t_48fef6dc5ba298 101
+  s_6f40dab031c5e4::t_78ba388812c77b 47-58
+  s_6f40dab031c5e4::t_6cf156905af074 108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a80072f872e487e6e341f9a60388d51a42f2eddc",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
