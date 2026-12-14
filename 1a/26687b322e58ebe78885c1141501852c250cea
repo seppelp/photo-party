@@ -1,0 +1,98 @@
+web/admin/gaestebuch.css
+  s_6f40dab031c5e4::t_5775ec5b5700a0 1-25
+web/guest/diashow.html
+  s_6f40dab031c5e4::t_6ec3ac313a433f 23-31,43,46-49
+web/admin/karten.js
+  s_6f40dab031c5e4::t_5775ec5b5700a0 23
+src/extras.ts
+  s_6f40dab031c5e4::t_44dc18a322a4ac 1-94
+README.md
+  s_6f40dab031c5e4::t_fc6ec341a7b775 14-18,24
+  s_6f40dab031c5e4::t_f547f3b83070ac 102
+web/guest/diashow.css
+  s_6f40dab031c5e4::t_cdb462067becc3 83-91
+  s_6f40dab031c5e4::t_6ec3ac313a433f 58-82
+src/db.ts
+  s_6f40dab031c5e4::t_8805244ef3bbf2 4,215-217,224,238,244-249
+  s_6f40dab031c5e4::t_8cf00e51990387 152,342,361,368
+  s_6f40dab031c5e4::t_bda2bfb9eae139 309-310,312
+  s_6f40dab031c5e4::t_645356731fd814 150-151,153,159-180,206-214,223,239-243,250-251,349,351-352,354-357
+  s_6f40dab031c5e4::t_286d66bd45c9bd 154-158,275
+web/admin/gaestebuch.html
+  s_6f40dab031c5e4::t_5775ec5b5700a0 1-21
+web/admin/gaestebuch.js
+  s_6f40dab031c5e4::t_5775ec5b5700a0 1-32
+src/exif.ts
+  s_6f40dab031c5e4::t_46e13e2d7dd5d8 1-88
+web/admin/admin.css
+  s_6f40dab031c5e4::t_7b7eea9774a504 293-318
+web/guest/app.js
+  s_6f40dab031c5e4::t_faa47c23941cf1 5-12,56-58,66,68,80-93,101,104,132-133,169-195,197,199,207,221,251,255,259,279,281,289-290,293-294,300,343,424,473-475,488,599,678,697-698
+  s_6f40dab031c5e4::t_5c941ac44ef582 95,379-396,411,422,442-443,784-785
+  s_6f40dab031c5e4::t_d8006af422d1aa 397,410,726
+  s_6f40dab031c5e4::t_8fbbad8bf07cf0 644,649-653,656-661,676,708-725,727-783,786-797
+  s_6f40dab031c5e4::t_12a3c264b040d4 798
+web/guest/index.html
+  s_6f40dab031c5e4::t_5c941ac44ef582 99
+  s_6f40dab031c5e4::t_d7b38c0cc68a13 40-42,58,66,73,90-93,123-126,128,151,153-154,196-239
+  s_6f40dab031c5e4::t_bb87f3e2480e55 240
+package.json
+  s_6f40dab031c5e4::t_e9d5916d036532 21
+src/server.ts
+  s_6f40dab031c5e4::t_bda2bfb9eae139 5,34,103,177,191-220,332-337,351-354,356-359,482
+  s_6f40dab031c5e4::t_a99fbc93b58cb8 20
+  s_6f40dab031c5e4::t_2dd8d1b7593d14 15-17,150-151,158,188,190,242-253,257-268,284,381-386,389,400,416-418,436,664-683
+  s_6f40dab031c5e4::t_28f218c3538539 97-102,355
+  s_6f40dab031c5e4::t_1987187306f156 152-153,409
+  s_6f40dab031c5e4::t_8cf00e51990387 224-239,323-328,473-474
+test/core.test.ts
+  s_6f40dab031c5e4::t_b7313a2c5485ba 312,315-316
+  s_6f40dab031c5e4::t_88a70d9a4f0c14 340
+  s_6f40dab031c5e4::t_e4334e006ee113 257-300
+  s_6f40dab031c5e4::t_1b172f092b6539 301-311,313-314,317-329,331-339,341-349
+  s_6f40dab031c5e4::t_6f1991d1c4636e 330
+src/bingo.ts
+  s_6f40dab031c5e4::t_44dc18a322a4ac 122-126,136-143
+  s_6f40dab031c5e4::t_8cf00e51990387 130,176,182-183,185,187-189,263
+  s_6f40dab031c5e4::t_15226d2d6905d6 144-145
+web/guest/diashow.js
+  s_6f40dab031c5e4::t_6ec3ac313a433f 9-10,46,53-56,64-105,118,129,139-146,169-172
+  s_6f40dab031c5e4::t_cdb462067becc3 15,31-45
+  s_6f40dab031c5e4::t_ea12cd2b50853c 47
+web/admin/admin.js
+  s_6f40dab031c5e4::t_b9cb81572e116c 424,591,599
+  s_6f40dab031c5e4::t_d66667489326cd 314-317,381
+  s_6f40dab031c5e4::t_5775ec5b5700a0 583
+  s_6f40dab031c5e4::t_cdb462067becc3 122,148
+  s_6f40dab031c5e4::t_75ec5601b93e1c 115-116,127,325-337,385-386,401,514-515,533-582,584-590,592-598,600
+  s_6f40dab031c5e4::t_9a6f16e162e448 601
+src/photos.ts
+  s_6f40dab031c5e4::t_8805244ef3bbf2 6,51-54,57-60,63-65,69,77,86-87,94-96
+  s_6f40dab031c5e4::t_2dd8d1b7593d14 99-100,102,114-115,149-150,157-158
+  s_6f40dab031c5e4::t_8cf00e51990387 204-219
+README.de.md
+  s_6f40dab031c5e4::t_f547f3b83070ac 100
+  s_6f40dab031c5e4::t_fc6ec341a7b775 12-16,22
+web/guest/style.css
+  s_6f40dab031c5e4::t_cf26d45b71a869 255-299
+web/shared/icons.svg
+  s_6f40dab031c5e4::t_b9cb81572e116c 33-36
+package-lock.json
+  s_6f40dab031c5e4::t_5c1dcb5225859a 10,12,687-692
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a26687b322e58ebe78885c1141501852c250cea",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
