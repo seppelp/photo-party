@@ -1,0 +1,36 @@
+README.md
+  s_6f40dab031c5e4::t_bff111316358fc 3-5
+src/booking.ts
+  s_6f40dab031c5e4::t_de879ce3128701 157
+README.de.md
+  s_6f40dab031c5e4::t_bff111316358fc 3-5
+test/locations.test.ts
+  s_6f40dab031c5e4::t_de879ce3128701 188-193
+deploy/.env.example
+  s_6f40dab031c5e4::t_196c3874eb0c5c 24-28
+src/tenants.ts
+  s_6f40dab031c5e4::t_de879ce3128701 176-178
+deploy/compose.yaml
+  s_6f40dab031c5e4::t_196c3874eb0c5c 20-25
+web/admin/admin.js
+  s_6f40dab031c5e4::t_196c3874eb0c5c 828-830,858
+docs/KOMMERZIELL.md
+  s_6f40dab031c5e4::t_bff111316358fc 77-79
+  s_6f40dab031c5e4::t_f43bf641786e15 1-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa64d507aa71cb1b3a6efe209aedbffdaebd32c5",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
