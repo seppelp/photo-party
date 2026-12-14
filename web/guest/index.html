@@ -37,6 +37,9 @@
         <label>Dein Name
           <input id="login-name" name="name" maxlength="40" placeholder="z. B. Tante Gabi" autocomplete="given-name" required>
         </label>
+        <label id="login-team-wrap" hidden>Dein Tisch
+          <select id="login-team"><option value="">– später wählen –</option></select>
+        </label>
         <button class="btn primary big block" type="submit">Los geht's 🎉</button>
         <p class="form-error" id="login-error" role="alert"></p>
       </form>
@@ -52,6 +55,7 @@
     </header>
 
     <main>
+      <div id="challenge-banner" class="ch-banner" hidden></div>
       <!-- Bingo -->
       <div id="tab-bingo" class="tab">
         <div class="intro">
@@ -59,11 +63,13 @@
           <p>Löse Aufgaben mit einem Foto und sammle Punkte.</p>
           <p class="stats" id="my-stats"></p>
         </div>
+        <div id="bingo-hand">
         <h3 class="section-title" id="hand-title">🎯 Deine Aufgaben</h3>
         <div id="hand" class="hand"></div>
         <div class="row center gap hand-actions">
           <button class="btn" id="reroll-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-refresh"/></svg>Alle neu mischen</button>
           <button class="btn" id="newtask-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-pencil"/></svg>Eigene Aufgabe</button>
+        </div>
         </div>
         <section id="persons" class="persons" hidden>
           <h3 class="section-title">👥 Foto mit … <small>Finde diese Gäste und macht zusammen ein Foto – das bringt euch beiden Punkte.</small></h3>
@@ -81,11 +87,16 @@
           <h2>Fotos teilen</h2>
           <p>So viele du magst – Doppelte erkennen wir. Lass die Seite offen, bis alles oben ist.</p>
         </div>
+        <button class="greet-cta" id="greet-btn" type="button" hidden>
+          <span class="greet-cta-icon"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-heart"/></svg></span>
+          <span><b class="greet-cta-title">Gruß schreiben</b><small>Ein paar liebe Worte – gern mit Foto. Sie landen im Gästebuch.</small></span>
+        </button>
         <label class="dropzone" id="dropzone">
           <input type="file" id="multi-input" class="visually-hidden" accept="image/*" multiple>
           <span class="dz-icon"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg></span>
           <span class="dz-text"><b>Fotos auswählen</b><small class="dz-drag">oder hierher ziehen</small></span>
         </label>
+        <p class="hint gps-note" id="gps-note" hidden>📍 Bei Fotos, die auf der Feier entstanden sind, bleibt der Aufnahmeort in der Datei erhalten. Bei allen anderen wird er entfernt.</p>
         <p class="closed-note" id="closed-note" hidden>Das Hochladen ist für diese Feier beendet. Die Galerie kannst du weiter ansehen.</p>
         <div id="queue-list" class="queue-list"></div>
       </div>
@@ -109,7 +120,12 @@
       <!-- Rangliste -->
       <div id="tab-ranking" class="tab" hidden>
         <div class="intro"><h2>Rangliste</h2><p>Punkte für erledigte Aufgaben und gehaltene Rekorde.</p></div>
+        <div class="seg rank-seg" id="rank-seg" role="tablist" hidden>
+          <button class="seg-btn active" data-r="people">Gäste</button>
+          <button class="seg-btn" data-r="teams">Tische</button>
+        </div>
         <ol id="ranking" class="ranking"></ol>
+        <ol id="team-ranking" class="ranking teams" hidden></ol>
       </div>
     </main>
 
@@ -132,7 +148,10 @@
       <div><h3>Hallo <span class="me-name"></span>!</h3><p class="muted small ev-title"></p></div></div>
     <div class="list-group">
       <button class="list-row" id="invite-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-qr"/></svg>Andere einladen<span class="row-hint">QR-Code</span></button>
+      <button class="list-row" id="selfie-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg><span id="selfie-row-text">Selfie machen</span><span class="row-hint">optional</span></button>
       <button class="list-row" id="rename-btn"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-pencil"/></svg>Namen ändern</button>
+      <button class="list-row" id="team-btn" hidden><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-users"/></svg>Tisch<span class="row-hint" id="team-hint"></span></button>
+      <button class="list-row" id="greet-menu" hidden><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-heart"/></svg>Gruß schreiben</button>
       <a class="list-row" href="/diashow" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-slideshow"/></svg>Diashow öffnen<span class="row-hint">für Beamer &amp; TV</span></a>
     </div>
     <p class="list-label">Darstellung</p>
@@ -171,6 +190,51 @@
         <button type="button" class="btn" data-close>Abbrechen</button>
         <button type="submit" class="btn primary"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-share"/></svg>Hochladen</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="selfie-dlg" class="sheet">
+    <div class="selfie-head">
+      <span class="avatar xl me-initial" id="selfie-prev"></span>
+      <div><h3 id="selfie-title">Magst du ein Selfie machen?</h3>
+        <p class="muted small">Damit erkennen dich die anderen leichter – zum Beispiel bei „Foto mit …“. Alle Gäste der Feier sehen es. Ganz freiwillig.</p></div>
+    </div>
+    <input type="file" id="selfie-input" accept="image/*" capture="user" class="visually-hidden">
+    <p class="form-error" id="selfie-error"></p>
+    <div class="selfie-actions">
+      <label class="btn primary block" for="selfie-input"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg><span id="selfie-take">Selfie machen</span></label>
+      <button type="button" class="btn block danger" id="selfie-del" hidden>Selfie entfernen</button>
+      <button type="button" class="btn block ghost" data-close id="selfie-later">Jetzt nicht</button>
+    </div>
+  </dialog>
+
+  <dialog id="team-dlg" class="sheet">
+    <h3>An welchem Tisch sitzt du?</h3>
+    <form id="team-form">
+      <select id="team-select"></select>
+      <div class="row end">
+        <button type="button" class="btn" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="greet-dlg" class="sheet">
+    <form id="greet-form">
+      <h3 id="greet-title">Gruß schreiben</h3>
+      <textarea id="greet-text" rows="5" maxlength="600" placeholder="Liebe …" required></textarea>
+      <div class="greet-photo">
+        <img id="greet-preview" alt="" hidden>
+        <label class="btn small" for="greet-file"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg><span id="greet-file-label">Foto dazu (optional)</span></label>
+        <button type="button" class="btn small ghost" id="greet-file-del" hidden>Foto entfernen</button>
+        <input type="file" id="greet-file" accept="image/*" class="visually-hidden">
+      </div>
+      <p class="form-error" id="greet-error"></p>
+      <div class="row end">
+        <button type="button" class="btn" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary" id="greet-send">Senden</button>
+      </div>
+      <div id="greet-mine"></div>
     </form>
   </dialog>
 

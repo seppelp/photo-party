@@ -290,3 +290,29 @@ dialog.qr3d-dlg { width: min(520px, calc(100vw - 32px)); }
 .qr3d-info { margin: var(--sp-3) 0 var(--sp-4); font-size: var(--fs-14); line-height: 1.5; }
 #qr3d-warn:empty { display: none; }
 .qr3d-dlg .form-grid { grid-template-columns: 1fr 1fr; }
+
+/* Blitz-Challenge */
+.challenge-card { margin-bottom: 20px; }
+.challenge-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.ch-live { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 12px;
+  background: color-mix(in oklab, var(--warning, #c78a1b) 14%, transparent); }
+.ch-live > div { flex: 1; display: grid; gap: 2px; }
+.ch-live small { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ch-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warning, #c78a1b); animation: ch-pulse 1.2s ease-in-out infinite; }
+@keyframes ch-pulse { 50% { opacity: .3; transform: scale(.8); } }
+.ch-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.ch-form > input { flex: 1 1 240px; }
+.ch-num { display: grid; gap: 4px; font-size: 12px; color: var(--text-muted); width: 84px; }
+.ch-past { margin-top: 12px; font-size: 14px; }
+.ch-past ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* Grüße */
+.greet-list { display: grid; gap: 10px; }
+.greet { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.greet img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.greet:not(:has(img)) { grid-template-columns: 1fr auto; }
+.greet-body p { margin: 0 0 4px; white-space: normal; line-height: 1.45; }
+.greet-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: end; }
+.greet.is-hidden { opacity: .5; }
+.greet.is-pending { box-shadow: inset 3px 0 0 var(--warning, #c78a1b); }
+@media (max-width: 640px) { .greet, .greet:not(:has(img)) { grid-template-columns: 1fr; } .greet img { width: 100%; height: 160px; } .greet-actions { justify-content: start; } }

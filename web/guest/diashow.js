@@ -6,11 +6,13 @@ let photos = [];          // alle bekannten Fotos (neueste zuerst)
 let order = [];           // Abspielreihenfolge (Indizes über IDs)
 let fresh = [];           // neue Fotos, die zuerst drankommen
 let current = null, paused = false, timer = null, front = 'a';
+let greetings = [], freshGreetings = [], greetIdx = 0, slideNo = 0, greetTo = '';
+let challenge = null, chTimer = null;
 
 async function init() {
   const d = await api('/api/event');
-  if (!d.guest) { location.href = '/?next=diashow'; return; }
   applyTheme(d.event.theme);
+  if (!d.viewer) return askPassword(d.event);
   document.title = `Diashow · ${d.event.title}`;
   for (const el of $$('.ev-title')) el.textContent = d.event.title;
   for (const el of $$('.ev-sub')) el.textContent = [d.event.subtitle, d.event.date].filter(Boolean).join(' · ');
@@ -26,17 +28,79 @@ async function init() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* egal */ }
 }
 
+/* Ohne geheimen Diashow-Link: nur das Feier-Passwort, kein Name */
+function askPassword(ev) {
+  document.title = `Diashow · ${ev.title}`;
+  const box = document.createElement('form');
+  box.className = 'show-login';
+  box.innerHTML = `<h1>${esc(ev.title)}</h1><p>Diashow starten – nur das Passwort der Feier eingeben.</p>
+    <input type="password" id="show-pw" autocomplete="off" placeholder="Passwort" required>
+    <button class="btn primary big">Diashow starten</button><p class="err" id="show-err"></p>`;
+  document.body.append(box);
+  $('#show-pw').focus();
+  box.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api('/api/show-login', { method: 'POST', json: { password: $('#show-pw').value } }); location.reload(); }
+    catch (er) { $('#show-err').textContent = er.message; }
+  });
+}
+
 async function refresh() {
   const r = await api('/api/slideshow');
   settings = r.settings;
   photos = r.photos;
   renderBoard(r.leaderboard);
-  $('#board-box').hidden = !settings.leaderboard;
+  renderTeams(r.teams);
+  $('#board-box').hidden = !settings.leaderboard || !(settings.bingoOn || settings.recordsOn || settings.personsOn || settings.challengesOn);
+  greetings = r.greetings ?? []; greetTo = settings.greetingsTo ?? '';
+  setChallenge(r.challenge);
   $('#count').textContent = `${photos.length} ${photos.length === 1 ? 'Foto' : 'Fotos'}`;
   $('#waiting').hidden = photos.length > 0;
 }
 function renderBoard(list) {
   $('#board').innerHTML = (list ?? []).map((x) => `<li><span class="n">${esc(x.name)}</span><span class="p">${x.points}</span></li>`).join('') || '<li><span class="n">Noch keine Punkte</span></li>';
+}
+
+function renderTeams(list) {
+  $('#team-box').hidden = !list?.length;
+  $('#team-board').innerHTML = (list ?? []).map((x) => `<li><span class="n">${esc(x.team)}</span><span class="p">${x.points}</span></li>`).join('');
+}
+
+/* Blitz-Challenge groß einblenden, mit Countdown und Zahl der Fotos */
+function setChallenge(c) {
+  challenge = c; clearInterval(chTimer);
+  $('#ch-overlay').hidden = !c;
+  if (!c) return;
+  $('#ch-o-text').textContent = c.text;
+  const count = () => photos.filter((p) => p.challenge === c.text).length;
+  const tick = () => {
+    const s = Math.max(0, Math.round((Date.parse(c.endsAt) - Date.now()) / 1000));
+    $('#ch-o-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const n = count(); $('#ch-o-count').textContent = `${n} ${n === 1 ? 'Foto' : 'Fotos'}`;
+    $('#ch-overlay').classList.toggle('urgent', s <= 60);
+    if (!s) { clearInterval(chTimer); setTimeout(() => setChallenge(null), 4000); }
+  };
+  tick(); chTimer = setInterval(tick, 1000);
+}
+
+/* Grüße zwischen den Fotos: neue sofort, sonst etwa jedes sechste Bild */
+function nextGreeting() {
+  if (freshGreetings.length) return freshGreetings.shift();
+  if (!greetings.length) return null;
+  return greetings[greetIdx++ % greetings.length];
+}
+function showGreeting(g) {
+  $(`.layer.${front}`).classList.remove('on');
+  $('.caption').hidden = true;
+  const img = $('#greet-img');
+  img.hidden = !g.file;
+  if (g.file) img.src = `/img/preview/${g.file}.webp`;
+  $('#greet-to').textContent = greetTo;
+  $('#greet-text').textContent = `„${g.text}“`;
+  $('#greet-by').textContent = `— ${g.guest}`;
+  const card = $('#greet-card');
+  card.hidden = false; card.classList.remove('in'); void card.offsetWidth; card.classList.add('in');
+  $('#waiting').hidden = true;
 }
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -51,6 +115,7 @@ function pick() {
 
 function show(item) {
   if (!item) return;
+  $('#greet-card').hidden = true;
   current = item.p;
   const back = front === 'a' ? 'b' : 'a';
   const img = $(`.layer.${back}`);
@@ -61,7 +126,7 @@ function show(item) {
     const cap = $('.caption'); cap.hidden = false;
     $('.cap-guest').textContent = item.p.source === 'box' ? '📸 Fotobox' : item.p.guest;
     const val = item.p.record && item.p.value !== null ? ` · ${String(Math.round(item.p.value * 100) / 100).replace('.', ',')}${item.p.unit ? ' ' + item.p.unit : ''}` : '';
-    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : item.p.person ? `👥 mit ${item.p.person}` : '';
+    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : item.p.person ? `👥 mit ${item.p.person}` : item.p.challenge ? `⚡ ${item.p.challenge}` : '';
     $('.cap-comment').textContent = item.p.comment ? `„${item.p.comment}“` : '';
     $('.cap-new').hidden = !item.isNew;
   };
@@ -71,8 +136,14 @@ function show(item) {
 
 function next() {
   clearTimeout(timer);
-  if (!paused) show(pick());
-  timer = setTimeout(next, (settings.slideshowSeconds || 7) * 1000);
+  let extra = 0;
+  if (!paused) {
+    slideNo++;
+    const g = (freshGreetings.length || (greetings.length && slideNo % 6 === 0)) ? nextGreeting() : null;
+    if (g) { showGreeting(g); extra = Math.min(8, Math.round(g.text.length / 40)) * 1000; }
+    else show(pick());
+  }
+  timer = setTimeout(next, (settings.slideshowSeconds || 7) * 1000 + extra);
 }
 function prev() {
   // einfache Rückwärts-Navigation über die Liste
@@ -95,7 +166,10 @@ function connect() {
     if (current?.id === id) next();
   });
   es.addEventListener('updated', (e) => { const u = JSON.parse(e.data); const p = photos.find((x) => x.id === u.id); if (p) Object.assign(p, u); });
-  es.addEventListener('leaderboard', async () => { const r = await api('/api/leaderboard').catch(() => null); if (r) renderBoard(r.leaderboard.slice(0, 5)); });
+  es.addEventListener('leaderboard', async () => { const r = await api('/api/leaderboard').catch(() => null); if (r) { renderBoard(r.leaderboard.slice(0, 5)); renderTeams((r.teams ?? []).slice(0, 5)); } });
+  es.addEventListener('challenge', () => refresh().catch(() => {}));
+  es.addEventListener('greeting', (e) => { const g = JSON.parse(e.data); if (!greetings.some((x) => x.id === g.id)) { greetings.push(g); freshGreetings.push(g); } });
+  es.addEventListener('greetings', () => refresh().catch(() => {}));
   es.addEventListener('event', () => location.reload());
 }
 

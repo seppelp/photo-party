@@ -1,6 +1,7 @@
 // Datenbank (SQLite, in Node eingebaut). Eine Datei unter DATA_DIR/party.db, dazu die Bilder unter DATA_DIR/events/<id>/.
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseLatLon } from './exif.ts';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -146,6 +147,37 @@ CREATE TABLE IF NOT EXISTS person_hand (
   dealt_at TEXT NOT NULL,
   PRIMARY KEY (guest_id, person_key)
 );`);
+// Migration: Tisch-Teams, Blitz-Challenges, Grüße
+if (!colsOf('guests').includes('team')) db.exec('ALTER TABLE guests ADD COLUMN team TEXT');
+if (!colsOf('guests').includes('avatar')) db.exec('ALTER TABLE guests ADD COLUMN avatar TEXT');
+if (!colsOf('photos').includes('challenge_id')) db.exec('ALTER TABLE photos ADD COLUMN challenge_id INTEGER');
+// Diashow-Zugang ohne Namen: geheimer Link je Feier (nur lesen)
+if (!colsOf('events').includes('show_token')) {
+  db.exec('ALTER TABLE events ADD COLUMN show_token TEXT');
+  for (const r of db.prepare('SELECT id FROM events').all() as any[]) db.prepare('UPDATE events SET show_token = ? WHERE id = ?').run(crypto.randomBytes(18).toString('base64url'), r.id);
+}
+db.exec(`
+CREATE TABLE IF NOT EXISTS challenges (
+  id INTEGER PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  points INTEGER NOT NULL DEFAULT 3,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS challenges_event ON challenges(event_id, id);
+CREATE TABLE IF NOT EXISTS greetings (
+  id INTEGER PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  guest_id INTEGER REFERENCES guests(id) ON DELETE SET NULL,
+  text TEXT NOT NULL,
+  photo_id INTEGER REFERENCES photos(id) ON DELETE SET NULL,
+  approved INTEGER NOT NULL DEFAULT 1,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS greetings_event ON greetings(event_id, id);`);
+
 /** Vergleichsschlüssel für Namen: „Tante  Gabi“ = „tante gabi“. */
 export const nameKey = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('de');
 
@@ -171,11 +203,25 @@ export interface Settings {
   personTasks: number;         // „Foto mit …“: so viele Namen sieht jeder Gast gleichzeitig (0 = aus)
   personPoints: number;        // Punkte je „Foto mit …“-Paar – für beide, je Paar nur einmal (erstes Foto zählt)
   goneReports: number;         // so viele „nicht mehr da“-Meldungen verschiedener Gäste blenden eine Person aus
+  // Funktionen je Feier an/aus
+  bingoOn: boolean;            // Foto-Bingo (normale Aufgaben)
+  recordsOn: boolean;          // Rekord-Jagd
+  personsOn: boolean;          // „Foto mit …“
+  challengesOn: boolean;       // Blitz-Challenges
+  teamsOn: boolean;            // Tisch-Teams
+  tables: string[];            // Tischnamen für die Tisch-Teams
+  greetingsOn: boolean;        // Grüße an die Gastgeber
+  greetingsTo: string;         // an wen („das Brautpaar“, „Oma Erna“ …)
+  keepGps: boolean;            // Aufnahmeort behalten – nur bei Fotos im Umkreis der Location
+  venueLat: number | null;     // Location (aus Google Maps kopiert)
+  venueLon: number | null;
 }
 export const DEFAULT_THEME: Theme = { primary: '#7a5c4f', accent: '#c9a27e', bg: '#fbf7f2', text: '#2e2723', font: 'elegant' };
 export const DEFAULT_SETTINGS: Settings = {
   visibility: 'all', premoderate: false, guestDownload: true, handSize: 4, guestTasks: true, leaderboard: true,
   maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo', personTasks: 2, personPoints: 1, goneReports: 3,
+  bingoOn: true, recordsOn: true, personsOn: true, challengesOn: true, teamsOn: false, tables: [], greetingsOn: true, greetingsTo: 'das Brautpaar',
+  keepGps: false, venueLat: null, venueLon: null,
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -189,7 +235,20 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   const out = { ...base };
   if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
   if (s?.startTab === 'bingo' || s?.startTab === 'share') out.startTab = s.startTab;
-  for (const k of ['premoderate', 'guestDownload', 'guestTasks', 'leaderboard', 'boxVisible'] as const) if (typeof s?.[k] === 'boolean') out[k] = s[k];
+  for (const k of ['premoderate', 'guestDownload', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'teamsOn', 'greetingsOn', 'keepGps'] as const)
+    if (typeof s?.[k] === 'boolean') out[k] = s[k];
+  if (Array.isArray(s?.tables)) {
+    const seen = new Set<string>();
+    out.tables = s.tables.filter((t: unknown) => typeof t === 'string').map((t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 30))
+      .filter((t: string) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).slice(0, 60);
+  }
+  if (s?.venue !== undefined) {
+    const v = parseLatLon(s.venue);
+    out.venueLat = v ? v.lat : null; out.venueLon = v ? v.lon : null;
+  } else if (typeof s?.venueLat === 'number' && typeof s?.venueLon === 'number' && Math.abs(s.venueLat) <= 90 && Math.abs(s.venueLon) <= 180) {
+    out.venueLat = s.venueLat; out.venueLon = s.venueLon;
+  }
+  if (typeof s?.greetingsTo === 'string') out.greetingsTo = s.greetingsTo.replace(/\s+/g, ' ').trim().slice(0, 60) || DEFAULT_SETTINGS.greetingsTo;
   if (typeof s?.boxGalleryUrl === 'string') {
     const u = s.boxGalleryUrl.trim();
     if (u === '' || boxGalleryAllowed(u)) out.boxGalleryUrl = u === '' ? '' : u.replace(/\/?(index\.php)?$/, '/');
@@ -213,7 +272,7 @@ export function boxGalleryAllowed(u: string): boolean {
 
 export interface EventRow {
   id: number; slug: string; title: string; subtitle: string; date: string; welcome: string; password: string;
-  theme: Theme; settings: Settings; cover: string | null; box_token: string; created_at: string; archived: number;
+  theme: Theme; settings: Settings; cover: string | null; box_token: string; show_token: string; created_at: string; archived: number;
 }
 function toEvent(r: any): EventRow | null {
   if (!r) return null;
@@ -247,10 +306,10 @@ export function createEvent(b: any): EventRow | string {
   const err = validateEventInput(b, false);
   if (err) return err;
   if (eventBySlug(b.slug)) return 'Diese Adresse ist schon vergeben';
-  const r = db.prepare(`INSERT INTO events (slug, title, subtitle, date, welcome, password, theme, settings, box_token, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+  const r = db.prepare(`INSERT INTO events (slug, title, subtitle, date, welcome, password, theme, settings, box_token, show_token, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     b.slug, b.title.trim(), String(b.subtitle ?? ''), String(b.date ?? ''), String(b.welcome ?? ''), b.password.trim(),
-    JSON.stringify(cleanTheme(b.theme)), JSON.stringify(cleanSettings(b.settings)), randomToken(24), now());
+    JSON.stringify(cleanTheme(b.theme)), JSON.stringify(cleanSettings(b.settings)), randomToken(24), randomToken(18), now());
   return eventById(Number(r.lastInsertRowid))!;
 }
 export function updateEvent(id: number, b: any): EventRow | string {
@@ -280,29 +339,33 @@ export function deleteEvent(id: number): void {
 export const eventDir = (id: number) => path.join(DATA_DIR, 'events', String(id));
 
 /* ---------- Gäste ---------- */
-export interface Guest { id: number; event_id: number; name: string; blocked: number }
+export interface Guest { id: number; event_id: number; name: string; blocked: number; team?: string | null; avatar?: string | null }
 export const NAME_MAX = 40;
 export function cleanName(n: unknown): string | null {
   if (typeof n !== 'string') return null;
   const s = n.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
   return s.length >= 1 && s.length <= NAME_MAX ? s : null;
 }
-export function createGuest(eventId: number, name: string): { guest: Guest; token: string } {
+export function createGuest(eventId: number, name: string, team: string | null = null): { guest: Guest; token: string } {
   const token = randomToken(32);
-  const r = db.prepare('INSERT INTO guests (event_id, name, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?)').run(eventId, name, sha256(token), now(), now());
-  return { guest: { id: Number(r.lastInsertRowid), event_id: eventId, name, blocked: 0 }, token };
+  const r = db.prepare('INSERT INTO guests (event_id, name, token_hash, created_at, last_seen, team) VALUES (?, ?, ?, ?, ?, ?)').run(eventId, name, sha256(token), now(), now(), team);
+  return { guest: { id: Number(r.lastInsertRowid), event_id: eventId, name, blocked: 0, team }, token };
 }
+/** Tisch nur aus der Liste der Feier (sonst null). */
+export const cleanTeam = (ev: EventRow, t: unknown): string | null =>
+  typeof t === 'string' ? ev.settings.tables.find((x) => x.toLowerCase() === t.trim().toLowerCase()) ?? null : null;
+export const setGuestTeam = (id: number, team: string | null) => db.prepare('UPDATE guests SET team = ? WHERE id = ?').run(team, id);
 const seen = new Map<number, number>();
 export function guestByToken(eventId: number, token: string | undefined): Guest | null {
   if (!token) return null;
-  const g = db.prepare('SELECT id, event_id, name, blocked FROM guests WHERE token_hash = ? AND event_id = ?').get(sha256(token), eventId) as unknown as Guest | undefined;
+  const g = db.prepare('SELECT id, event_id, name, blocked, team, avatar FROM guests WHERE token_hash = ? AND event_id = ?').get(sha256(token), eventId) as unknown as Guest | undefined;
   if (!g || g.blocked) return null;
   const t = Date.now();
   if ((seen.get(g.id) ?? 0) < t - 60000) { seen.set(g.id, t); db.prepare('UPDATE guests SET last_seen = ? WHERE id = ?').run(now(), g.id); }
   return g;
 }
 export const renameGuest = (id: number, name: string) => db.prepare('UPDATE guests SET name = ? WHERE id = ?').run(name, id);
-export const listGuests = (eventId: number) => db.prepare(`SELECT g.id, g.name, g.created_at, g.last_seen, g.blocked,
+export const listGuests = (eventId: number) => db.prepare(`SELECT g.id, g.name, g.created_at, g.last_seen, g.blocked, g.team, g.avatar,
   (SELECT COUNT(*) FROM photos p WHERE p.guest_id = g.id) AS photos
   FROM guests g WHERE g.event_id = ? ORDER BY g.last_seen DESC`).all(eventId);
 export const setGuestBlocked = (eventId: number, id: number, blocked: boolean) =>

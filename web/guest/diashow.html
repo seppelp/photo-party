@@ -20,6 +20,15 @@
       <div class="cap-task"></div>
       <div class="cap-comment"></div>
     </div>
+    <div class="greet-card" id="greet-card" hidden>
+      <img id="greet-img" alt="" hidden>
+      <div class="greet-body"><p class="greet-kicker">💌 Gruß an <span id="greet-to"></span></p><blockquote id="greet-text"></blockquote><p class="greet-by" id="greet-by"></p></div>
+    </div>
+    <div class="ch-overlay" id="ch-overlay" hidden>
+      <span class="ch-o-label">⚡ Blitz-Challenge</span>
+      <p class="ch-o-text" id="ch-o-text"></p>
+      <div class="ch-o-foot"><span class="ch-o-time" id="ch-o-time"></span><span id="ch-o-count"></span></div>
+    </div>
     <div class="waiting" id="waiting">
       <h1 class="ev-title"></h1>
       <p>Noch keine Fotos – scannt den QR-Code und legt los! 📸</p>
@@ -31,8 +40,12 @@
     <div class="qr-box"><div class="qr" id="qr"></div></div>
     <p class="join"><b id="host"></b><br><span id="pw-line">Passwort: <b id="pw"></b></span></p>
     <div id="board-box">
-      <h3>🏆 Foto-Bingo</h3>
+      <h3>🏆 Rangliste</h3>
       <ol id="board" class="board"></ol>
+    </div>
+    <div id="team-box" hidden>
+      <h3>🍽️ Tische</h3>
+      <ol id="team-board" class="board"></ol>
     </div>
     <p class="count" id="count"></p>
   </aside>

@@ -2,6 +2,7 @@
 // <BASE_DOMAIN> (z. B. party.example.com) = Verwaltung; <slug>.<BASE_DOMAIN> = Seite einer Feier für die Gäste.
 // Caddy fragt vor jedem neuen Zertifikat /caddy-ask?domain=… (On-Demand-TLS), damit nur echte Feiern eins bekommen.
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -11,12 +12,12 @@ import { cleanQr3dOptions, layoutQr3d, qr3mf, qr3dPreviewSvg, printHint } from '
 import {
   db, now, seedLibrary, upgradeRecords, taskKind, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
   boxGalleryAllowed, BOX_GALLERY_HOSTS, createGuest, guestByToken, renameGuest, cleanName, listGuests, setGuestBlocked, listPools, createPool, deletePool,
-  addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest, startDbSnapshots, nameKey } from './db.ts';
-import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest, personHand, checkPersonForUpload, reportGone, goneState, clearGone } from './bingo.ts';
+  addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest, startDbSnapshots, nameKey, cleanTeam, setGuestTeam } from './db.ts';
+import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest, personHand, checkPersonForUpload, reportGone, goneState, clearGone, teamLeaderboard } from './bingo.ts';
+import { challengeForGuest, challengeForUpload, startChallenge, endChallenge, listChallenges, activeChallenge, addGreeting, ownGreetings, publicGreetings, adminGreetings, greetingById, setGreetingFlags, deleteGreeting, greetingView } from './extras.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
-  fileFor, renderImage, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind,
-} from './photos.ts';
+  fileFor, renderImage, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind, saveAvatar, setGuestAvatar, avatarFile } from './photos.ts';
 import {
   verifyAdmin, createAdminSession, adminBySession, endAdminSession, blocked, failed, succeeded,
   listHosts, createHost, resetHost, deleteHost, type AdminInfo,
@@ -30,6 +31,7 @@ const PORT = Number(process.env.PORT ?? 8099);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const BASE = (process.env.BASE_DOMAIN ?? 'party.localhost').toLowerCase();
 const GUEST_COOKIE = 'pf_g';
+const SHOW_COOKIE = 'pf_s';   // Diashow ohne Namen: Wert = show_token der Feier
 const ADMIN_COOKIE = 'pf_a';
 
 seedLibrary();
@@ -92,6 +94,13 @@ function readRaw(req: Req, limit: number): Promise<Buffer> {
   });
 }
 /** CSRF: eigener Header (erzwingt bei Cross-Origin einen Preflight, den wir nie erlauben) + Origin-Prüfung. */
+const safeEq = (a: string | undefined | null, b: string | undefined | null) => {
+  if (!a || !b) return false;
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const isViewer = (req: Req, ev: EventRow) => safeEq(parseCookies(req.headers.cookie)[SHOW_COOKIE], ev.show_token);
+
 function csrfOk(req: Req): boolean {
   if (req.method === 'GET' || req.method === 'HEAD') return true;
   const origin = req.headers.origin;
@@ -138,12 +147,15 @@ function publicEvent(ev: EventRow) {
 function guestSettings(ev: EventRow) {
   const s = ev.settings;
   const closed = !!s.uploadUntil && new Date().toISOString().slice(0, 10) > s.uploadUntil;
-  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints };
+  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
+    bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn,
+    teamsOn: s.teamsOn && s.tables.length > 0, tables: s.teamsOn ? s.tables : [], greetingsOn: s.greetingsOn, greetingsTo: s.greetingsTo,
+    keepGps: s.keepGps && s.venueLat !== null };
 }
 const photoView = (p: any, g: Guest | null) => ({
   id: p.id, file: p.file, w: p.width, h: p.height, source: p.source, guest: p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast',
   task: p.task ?? null, points: p.points ?? null, at: p.taken_at || p.created_at, mine: !!g && p.guest_id === g.id, pending: !p.approved,
-  comment: p.comment ?? null, person: p.person ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
+  comment: p.comment ?? null, person: p.person ?? null, challenge: p.challenge ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
 });
 /** Zahl wie „94“ oder „2,5“ samt Einheit. */
 const fmtValue = (v: number, unit: string) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
@@ -162,7 +174,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       return upload(req, res, ev, null);
     }
     if (!csrfOk(req)) return err(req, res, 403, 'verboten');
-    if (pathname === '/api/event') return json(req, res, 200, { event: publicEvent(ev), guest: g ? { id: g.id, name: g.name } : null, settings: guestSettings(ev) });
+    if (pathname === '/api/event') return json(req, res, 200, { event: publicEvent(ev), guest: g ? { id: g.id, name: g.name, team: g.team ?? null, avatar: g.avatar ?? null } : null, viewer: !!g || isViewer(req, ev), settings: guestSettings(ev) });
 
     if (pathname === '/api/login' && method === 'POST') {
       const key = `g:${ev.id}:${clientIp(req)}`; const wait = blocked(key);
@@ -173,24 +185,87 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       if (b.password.trim().toLowerCase() !== ev.password.toLowerCase()) { failed(key, 8); return err(req, res, 401, 'Das Passwort stimmt nicht'); }
       if (!name) return err(req, res, 400, 'Bitte gib deinen Namen ein (max. 40 Zeichen)');
       succeeded(key);
-      const { guest, token } = createGuest(ev.id, name);
+      const { guest, token } = createGuest(ev.id, name, ev.settings.teamsOn ? cleanTeam(ev, b.team) : null);
       broadcast(ev.id, 'persons');   // neuer Name für die „Foto mit …“-Aufgaben der anderen
-      return json(req, res, 200, { guest: { id: guest.id, name: guest.name } }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, token, 180 * 24 * 3600) });
+      return json(req, res, 200, { guest: { id: guest.id, name: guest.name, team: guest.team ?? null } }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, token, 180 * 24 * 3600) });
+    }
+    // Lesend auch für die Diashow ohne Namen (geheimer Diashow-Link oder nur das Passwort)
+    const viewer = !!g || isViewer(req, ev);
+    if (pathname === '/api/show-login' && method === 'POST') {
+      const key = `s:${ev.id}:${clientIp(req)}`; const wait = blocked(key);
+      if (wait) return err(req, res, 429, `Zu viele Versuche – bitte ${wait} s warten`, { 'Retry-After': String(wait) });
+      const b = await readJson(req).catch(() => null);
+      if (typeof b?.password !== 'string' || b.password.trim().toLowerCase() !== ev.password.toLowerCase()) { failed(key, 8); return err(req, res, 401, 'Das Passwort stimmt nicht'); }
+      succeeded(key);
+      return json(req, res, 200, { ok: true }, { 'Set-Cookie': cookie(req, SHOW_COOKIE, ev.show_token, 30 * 24 * 3600) });
+    }
+    if (viewer) {
+      if (pathname === '/api/leaderboard' && method === 'GET') {
+        if (!ev.settings.leaderboard) return json(req, res, 200, { leaderboard: [], teams: [] });
+        return json(req, res, 200, { leaderboard: leaderboard(ev), teams: ev.settings.teamsOn ? teamLeaderboard(ev) : [], me: g ? guestStats(ev, g) : null });
+      }
+      if (pathname === '/api/slideshow' && method === 'GET') {
+        const photos = slideshowPhotos(ev, Number(url.searchParams.get('after')) || 0).map((p) => photoView(p, null));
+        const s = ev.settings, c = s.challengesOn ? activeChallenge(ev) : null;
+        return json(req, res, 200, { photos, leaderboard: s.leaderboard ? leaderboard(ev, 5) : [], teams: s.leaderboard && s.teamsOn ? teamLeaderboard(ev).slice(0, 5) : [],
+          greetings: s.greetingsOn ? publicGreetings(ev).map(greetingView) : [], challenge: c ? { id: c.id, text: c.text, points: c.points, endsAt: c.ends_at } : null,
+          url: eventUrl(req, ev.slug), settings: guestSettings(ev) });
+      }
+      if (pathname === '/api/stream') return openStream(req, res, ev.id);
+      if (pathname === '/api/qr.svg' && method === 'GET') {
+        // Einladen: QR-Code mit eingebautem Passwort (kennt der angemeldete Gast ohnehin)
+        const svg = await QRCode.toString(`${eventUrl(req, ev.slug)}?k=${encodeURIComponent(ev.password)}`, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
+        return respond(req, res, 200, { 'Content-Type': MIME['.svg'], 'Cache-Control': 'no-store' }, svg);
+      }
+      if (pathname === '/api/password' && method === 'GET') return json(req, res, 200, { password: ev.password });
     }
     if (!g) return err(req, res, 401, 'nicht angemeldet');
 
-    if (pathname === '/api/me' && method === 'GET') return json(req, res, 200, { guest: { id: g.id, name: g.name }, stats: guestStats(ev, g) });
+    if (pathname === '/api/me' && method === 'GET') return json(req, res, 200, { guest: { id: g.id, name: g.name, team: g.team ?? null, avatar: g.avatar ?? null }, stats: guestStats(ev, g) });
+    if (pathname === '/api/me/avatar' && method === 'POST') {
+      if (!/^image\//.test(String(req.headers['content-type'] ?? ''))) return err(req, res, 415, 'Nur Bilder, bitte');
+      let buf: Buffer;
+      try { buf = await readRaw(req, MAX_UPLOAD); } catch { return err(req, res, 413, 'Bild zu groß'); }
+      let file: string;
+      try { file = await saveAvatar(ev.id, buf); } catch { return err(req, res, 422, 'Dieses Bild konnte nicht gelesen werden'); }
+      setGuestAvatar(ev.id, g.id, file);
+      broadcast(ev.id, 'persons'); broadcast(ev.id, 'leaderboard');
+      return json(req, res, 200, { avatar: file });
+    }
+    if (pathname === '/api/me/avatar' && method === 'DELETE') {
+      setGuestAvatar(ev.id, g.id, null);
+      broadcast(ev.id, 'persons'); broadcast(ev.id, 'leaderboard');
+      return json(req, res, 200, { avatar: null });
+    }
     if (pathname === '/api/me' && method === 'POST') {
       const b = await readJson(req).catch(() => null);
-      const name = cleanName(b?.name);
-      if (!name) return err(req, res, 400, 'Name: 1–40 Zeichen');
-      renameGuest(g.id, name);
-      return json(req, res, 200, { guest: { id: g.id, name } });
+      let name = g.name, team = g.team ?? null;
+      if (b?.name !== undefined) {
+        const n = cleanName(b.name);
+        if (!n) return err(req, res, 400, 'Name: 1–40 Zeichen');
+        renameGuest(g.id, n); name = n;
+      }
+      if (b?.team !== undefined && ev.settings.teamsOn) {
+        team = cleanTeam(ev, b.team);
+        setGuestTeam(g.id, team);
+        broadcast(ev.id, 'leaderboard');
+      }
+      return json(req, res, 200, { guest: { id: g.id, name, team } });
     }
     if (pathname === '/api/logout' && method === 'POST') return json(req, res, 200, { ok: true }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, '', 0) });
     if (pathname === '/api/hand' && method === 'GET') {
-      const ph = personHand(ev, g);
-      return json(req, res, 200, { hand: hand(ev, g), records: records(ev, g), persons: ph.persons, personPool: ph.pool, stats: guestStats(ev, g) });
+      const s = ev.settings;
+      const ph = s.personsOn ? personHand(ev, g) : { persons: [], pool: 0 };
+      return json(req, res, 200, { hand: s.bingoOn ? hand(ev, g) : [], records: s.recordsOn ? records(ev, g) : [], persons: ph.persons, personPool: ph.pool,
+        challenge: challengeForGuest(ev, g), stats: guestStats(ev, g) });
+    }
+    if (pathname === '/api/greetings' && method === 'GET') return json(req, res, 200, { greetings: ownGreetings(ev, g).map(greetingView) });
+    if (pathname === '/api/greetings' && method === 'POST') {
+      if (!ev.settings.greetingsOn) return err(req, res, 403, 'Grüße sind bei dieser Feier ausgeschaltet');
+      const r = addGreeting(ev, g, await readJson(req).catch(() => null));
+      if (typeof r === 'string') return err(req, res, 400, r);
+      if (r.approved) broadcast(ev.id, 'greeting', greetingView(greetingById(ev, r.id)));
+      return json(req, res, 201, r);
     }
     if (pathname === '/api/persons/gone' && method === 'POST') {
       const b = await readJson(req).catch(() => null);
@@ -206,6 +281,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     }
     if (pathname === '/api/tasks' && method === 'POST') {
       const b = await readJson(req).catch(() => null);
+      if (!ev.settings.bingoOn) return err(req, res, 403, 'Foto-Bingo ist bei dieser Feier ausgeschaltet');
       const r = guestTask(ev, g, b?.text);
       if (typeof r === 'string') return err(req, res, 400, r);
       broadcast(ev.id, 'tasks');
@@ -238,31 +314,27 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       broadcast(ev.id, 'removed', { id: p.id }); broadcast(ev.id, 'leaderboard');
       return json(req, res, 200, { ok: true });
     }
-    if (pathname === '/api/leaderboard' && method === 'GET') {
-      if (!ev.settings.leaderboard) return json(req, res, 200, { leaderboard: [] });
-      return json(req, res, 200, { leaderboard: leaderboard(ev), me: guestStats(ev, g) });
-    }
-    if (pathname === '/api/slideshow' && method === 'GET') {
-      const photos = slideshowPhotos(ev, Number(url.searchParams.get('after')) || 0).map((p) => photoView(p, null));
-      return json(req, res, 200, { photos, leaderboard: ev.settings.leaderboard ? leaderboard(ev, 5) : [], url: eventUrl(req, ev.slug), settings: guestSettings(ev) });
-    }
-    if (pathname === '/api/stream') return openStream(req, res, ev.id);
-    if (pathname === '/api/qr.svg' && method === 'GET') {
-      // Einladen: QR-Code mit eingebautem Passwort (kennt der angemeldete Gast ohnehin)
-      const svg = await QRCode.toString(`${eventUrl(req, ev.slug)}?k=${encodeURIComponent(ev.password)}`, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
-      return respond(req, res, 200, { 'Content-Type': MIME['.svg'], 'Cache-Control': 'no-store' }, svg);
-    }
-    if (pathname === '/api/password' && method === 'GET') return json(req, res, 200, { password: ev.password });
     return err(req, res, 404, 'unbekannt');
   }
 
   if (method !== 'GET' && method !== 'HEAD') return respond(req, res, 405, { 'Content-Type': 'text/plain' }, 'Method Not Allowed');
   const cm =/^\/cover\/([a-z0-9-]+\.jpg)$/.exec(pathname);
   if (cm) return ev.cover === cm[1] ? serveFile(req, res, path.join(eventDir(ev.id), cm[1])) : respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
+  const av = /^\/img\/avatar\/([0-9a-f]{24})\.webp$/.exec(pathname);
+  if (av) {
+    if (!g) return respond(req, res, 401, { 'Content-Type': 'text/plain' }, 'nicht angemeldet');
+    if (!db.prepare('SELECT 1 FROM guests WHERE event_id = ? AND avatar = ?').get(ev.id, av[1])) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
+    return serveFile(req, res, avatarFile(ev.id, av[1]));
+  }
   const im = /^\/img\/(full|preview|thumb)\/([0-9a-f]{24})\.(jpg|webp)$/.exec(pathname);
   if (im) {
-    if (!g) return respond(req, res, 401, { 'Content-Type': 'text/plain' }, 'nicht angemeldet');
     const p = db.prepare('SELECT * FROM photos WHERE event_id = ? AND file = ?').get(ev.id, im[2]) as any;
+    if (!g) {
+      // Diashow ohne Namen: nur freigegebene, sichtbare Bilder in Vorschaugröße
+      if (!isViewer(req, ev)) return respond(req, res, 401, { 'Content-Type': 'text/plain' }, 'nicht angemeldet');
+      if (im[1] !== 'preview' || !p || p.hidden || !p.approved || (p.source === 'box' && !ev.settings.boxVisible)) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
+      return serveFile(req, res, fileFor(ev.id, 'preview', p.file));
+    }
     if (!visibleToGuest(ev, g, p)) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
     const size = im[1] as Size;
     if (size === 'full' && !ev.settings.guestDownload && p.guest_id !== g.id) return respond(req, res, 403, { 'Content-Type': 'text/plain' }, 'Download abgeschaltet');
@@ -276,7 +348,15 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     }));
   }
   if (pathname.startsWith('/shared/')) return serveStatic(req, res, path.join(WEB, 'shared'), pathname.slice(8));
-  if (pathname === '/diashow' || pathname === '/diashow/') return serveStatic(req, res, path.join(WEB, 'guest'), 'diashow.html');
+  if (pathname === '/diashow' || pathname === '/diashow/') {
+    const t = url.searchParams.get('t');
+    if (t) {
+      // Geheimer Diashow-Link aus der Verwaltung: Cookie setzen, Token aus der Adresse entfernen
+      const ok = safeEq(t, ev.show_token);
+      return respond(req, res, 302, { Location: '/diashow', 'Cache-Control': 'no-store', ...(ok ? { 'Set-Cookie': cookie(req, SHOW_COOKIE, ev.show_token, 30 * 24 * 3600) } : {}) }, '');
+    }
+    return serveStatic(req, res, path.join(WEB, 'guest'), 'diashow.html');
+  }
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   return serveStatic(req, res, path.join(WEB, 'guest'), rel);
 }
@@ -298,10 +378,15 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
   let taskId: number | null = null; let notice: string | null = null;
   let rec: { dir: string; unit: string; before: any } | null = null;
   let person: { name: string; key: string; guestId: number; pairKey: string } | null = null;
-  const t = Number(req.headers['x-task'] ?? 0);
+  let challengeId: number | null = null;
+  const t = Number(req.headers['x-task'] ?? 0), ch = Number(req.headers['x-challenge'] ?? 0);
+  if (g && ch && !t) {
+    const c = ev.settings.challengesOn ? challengeForUpload(ev, ch) : null;
+    if (c) challengeId = c.id; else notice = 'Die Blitz-Challenge ist schon vorbei – dein Foto ist trotzdem in der Galerie.';
+  }
   let rawPerson = '';
   try { rawPerson = decodeURIComponent(String(req.headers['x-person'] ?? '')).slice(0, 80); } catch { /* ungültig kodiert */ }
-  if (g && !t && rawPerson.trim()) {
+  if (g && !t && !ch && rawPerson.trim() && ev.settings.personsOn) {
     const r = checkPersonForUpload(ev, g, rawPerson);
     if (typeof r === 'string') notice = `${r} – dein Foto ist trotzdem in der Galerie.`;
     else {
@@ -312,6 +397,7 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
   if (g && t) {
     const r = checkTaskForUpload(ev, g, t);
     if (typeof r === 'string') notice = r;
+    else if (r.record ? !ev.settings.recordsOn : !ev.settings.bingoOn) notice = 'Diese Aufgabe ist gerade ausgeschaltet – dein Foto ist trotzdem in der Galerie.';
     else {
       if (r.record && value === null) return err(req, res, 400, 'Bitte gib für diesen Rekord einen Wert an (z. B. das Alter)');
       taskId = r.id;
@@ -320,12 +406,15 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     }
   }
   let saved;
-  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person }); }
+  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person, challengeId, oriented: req.headers['x-oriented'] === '1' }); }
   catch (e) { console.error('Bild nicht lesbar:', (e as Error).message); return err(req, res, 422, 'Dieses Bild konnte nicht gelesen werden'); }
   if (saved.duplicate) {
     // Dasselbe Bild nochmal, jetzt aber für eine Aufgabe: Aufgabe nachtragen, wenn das Bild noch keine hat
     if (g && taskId) {
       const r = db.prepare('UPDATE photos SET task_id = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL').run(taskId, saved.id, g.id);
+      if (r.changes) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
+    } else if (g && challengeId) {
+      const r = db.prepare('UPDATE photos SET challenge_id = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL').run(challengeId, saved.id, g.id);
       if (r.changes) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
     } else if (g && person) {
       const r = db.prepare('UPDATE photos SET person = ?, person_key = ?, person_guest_id = ?, pair_key = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL AND person IS NULL').run(person.name, person.key, person.guestId, person.pairKey, saved.id, g.id);
@@ -344,7 +433,7 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     else notice = `Der Rekord liegt bei ${fmtValue(best.value, rec.unit)} (${best.guest}) – leider nicht übertroffen. Dein Foto ist trotzdem in der Galerie.`;
   }
   if (p.approved) broadcast(ev.id, 'photo', photoView(p, null));
-  if (taskId || person) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
+  if (taskId || person || challengeId) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
   return json(req, res, 201, { id: saved.id, duplicate: false, notice, record, pending: !p.approved, photo: photoView(p, g) });
 }
 
@@ -381,6 +470,8 @@ async function adminApp(req: Req, res: Res, pathname: string, url: URL): Promise
     const extra: Record<string, string> = url.searchParams.get('dl') === '1' ? { 'Content-Disposition': `attachment; filename="${im[3]}.jpg"` } : {};
     return serveFile(req, res, fileFor(Number(im[1]), im[2] as Size, im[3]), extra);
   }
+  const am = /^\/admin-img\/(\d+)\/avatar\/([0-9a-f]{24})\.webp$/.exec(pathname);
+  if (am) return mayEvent(Number(am[1])) ? serveFile(req, res, avatarFile(Number(am[1]), am[2])) : respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
   const cm = /^\/admin-cover\/(\d+)\/([a-z0-9-]+\.jpg)$/.exec(pathname);
   if (cm) return mayEvent(Number(cm[1])) ? serveFile(req, res, path.join(eventDir(Number(cm[1])), cm[2])) : respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
@@ -388,7 +479,7 @@ async function adminApp(req: Req, res: Res, pathname: string, url: URL): Promise
 }
 
 function adminEventView(req: Req, ev: EventRow, me: AdminInfo) {
-  const v: any = { ...ev, url: eventUrl(req, ev.slug), stats: eventStats(ev.id), cover_url: ev.cover ? `/admin-cover/${ev.id}/${ev.cover}` : null };
+  const v: any = { ...ev, url: eventUrl(req, ev.slug), show_url: `${eventUrl(req, ev.slug)}diashow?t=${ev.show_token}`, stats: eventStats(ev.id), cover_url: ev.cover ? `/admin-cover/${ev.id}/${ev.cover}` : null };
   if (me.eventId !== null) delete v.box_token; // Gastgeber brauchen den Fotobox-Schlüssel nicht
   return v;
 }
@@ -570,6 +661,26 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     broadcast(ev.id, 'tasks'); broadcast(ev.id, 'leaderboard');
     return json(req, res, 200, { ok: true });
   }
+  if (sub === '/challenges' && method === 'GET') {
+    const c = activeChallenge(ev);
+    return json(req, res, 200, { active: c, list: listChallenges(ev) });
+  }
+  if (sub === '/challenges' && method === 'POST') {
+    const r = startChallenge(ev, await readJson(req).catch(() => null));
+    if (typeof r === 'string') return err(req, res, 400, r);
+    broadcast(ev.id, 'challenge');
+    return json(req, res, 201, r);
+  }
+  let cm = /^\/challenges\/(\d+)\/end$/.exec(sub);
+  if (cm && method === 'POST') { endChallenge(ev, Number(cm[1])); broadcast(ev.id, 'challenge'); return json(req, res, 200, { ok: true }); }
+  if (sub === '/greetings' && method === 'GET') return json(req, res, 200, { greetings: adminGreetings(ev).map(greetingView) });
+  let grm = /^\/greetings\/(\d+)$/.exec(sub);
+  if (grm && method === 'PATCH') {
+    if (!setGreetingFlags(ev, Number(grm[1]), await readJson(req).catch(() => ({})))) return err(req, res, 404, 'Gruß nicht gefunden');
+    broadcast(ev.id, 'greetings');
+    return json(req, res, 200, greetingView(greetingById(ev, Number(grm[1]))));
+  }
+  if (grm && method === 'DELETE') { deleteGreeting(ev, Number(grm[1])); broadcast(ev.id, 'greetings'); return json(req, res, 200, { ok: true }); }
   if (sub === '/guests' && method === 'GET') {
     const gs = goneState(ev);
     const guests = (listGuests(ev.id) as any[]).map((x) => { const k = nameKey(x.name); return { ...x, goneReports: gs.counts.get(k) ?? 0, gone: gs.gone.has(k) }; });

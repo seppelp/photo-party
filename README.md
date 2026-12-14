@@ -11,12 +11,17 @@
 **For guests**
 - One easy-to-type subdomain per party (`lisa-tim.party.example.com`) with a password; the QR code on the table cards already contains it – scan, enter your name, done
 - **Photo bingo:** each guest sees 3–5 tasks (configurable). Complete one with a photo to earn points and get a new one right away. Swap single tasks or reshuffle all of them. Tasks marked *only once* disappear for everybody as soon as someone completes them; later photos for them are still accepted, but only the first one scores. Guests can add their own tasks. **Record tasks** (oldest guest, longest marriage, furthest journey …): guests enter a value, the best value holds the record and the points – beating it is always allowed. Leaderboard with podium. **“Photo with …”:** a separate section shows each guest a configurable number of names of other logged-in guests – no swapping, rarely photographed people first. Each pair counts once and earns both of them points; once two guests have a photo together, neither is suggested to the other again. If several guests report someone as “gone”, that person drops out of all lists – until they are active again. Per party you choose whether guests land on bingo or on “share photos”.
+- **Flash challenges:** start a task for everyone live from the admin (“Everyone in sunglasses!”, duration and bonus points configurable). It shows up instantly as a banner with countdown for all guests and big in the slideshow; each guest earns the bonus once.
+- **Table teams:** guests pick their table when joining (or later in the menu); besides the individual ranking there is a table ranking – also in the slideshow.
+- **Greetings to the hosts:** guests write a greeting, optionally with a photo. Greetings appear live in the slideshow between photos and turn into a printable guest book (or PDF) in the admin.
+- **Selfies:** when joining or later via the profile, everyone can optionally take a selfie – it becomes their avatar, e.g. on the “Photo with …” cards and in the leaderboard.
+- **Everything optional:** photo bingo, records, “Photo with …”, flash challenges, leaderboard, table teams and greetings can be switched on and off per party.
 - **3D-printable QR code:** 3MF with a plate and the code (plus label) as two parts. Default: *flush* – the code sits level in the first 2 layers and the bottom is the display side (for multi-colour systems such as AMS). Alternatively *raised* with exactly one colour change for any printer. The admin shows a preview and dimensions.
 - **Bulk upload:** select hundreds of photos at once. Upload queue with progress, 2 in parallel, automatic retry when the network drops, duplicate detection (SHA-256), screen stays on. Bingo photos are cached in the browser (IndexedDB) and survive a reload.
 - Photos are resized in the browser (default 3000 px, ~1–2 MB). The server strips **all metadata incl. GPS** and creates preview sizes.
 - Optional **comment** per photo (editable later)
 - Gallery with filters **All · Bingo · Shared · Photo booth · Mine**, full-screen view with swipe, download, delete your own photos, live updates
-- **Live slideshow** for projector/TV with QR code, password and top 5 leaderboard; new photos are shown first
+- **Live slideshow** for projector/TV with QR code, password and top 5 leaderboard; new photos are shown first. Works without a guest name: via a secret slideshow link from the admin or just the party password – and can then only display.
 
 **For you (admin)**
 - Any number of parties at the same time, each with its own texts, colors, font, cover image and password
@@ -94,7 +99,7 @@ Direct upload instead: `POST https://<slug>.<BASE_DOMAIN>/api/box/upload` with `
 ## Data, backup, privacy
 
 - Everything lives in `DATA_PATH`: `party.db` (SQLite, WAL) and `events/<id>/{full,preview,thumb}/`. Back up the folder: the app writes a consistent copy of the database to `backup/party.db` every hour (`DB_SNAPSHOT_MINUTES`) – back up that file plus `events/`, not the live `party.db`/WAL.
-- Photos are stored without metadata (no GPS). Guest names are whatever guests type in. Deleting a party removes all its photos and data.
+- Originals keep only the capture date and camera; all other metadata is removed. The location (GPS) is kept only if the party enables it and only for photos taken within 1 km of the venue – photos from home or holidays lose it. Previews and thumbnails carry no metadata. Guest names are whatever guests type in. Deleting a party removes all its photos and data.
 - Guest passwords are stored in plain text on purpose (they are printed on the table cards); admin and host passwords are hashed with scrypt. Login attempts are rate limited, write requests are CSRF protected.
 
 ## License

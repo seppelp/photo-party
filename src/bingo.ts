@@ -119,14 +119,28 @@ const POINTS = `
   UNION ALL
   SELECT guest_id, $pp, 'person' FROM (${FIRST_PAIRS})
   UNION ALL
-  SELECT person_guest_id, $pp, 'pictured' FROM (${FIRST_PAIRS}) WHERE person_guest_id IS NOT NULL`;
+  SELECT person_guest_id, $pp, 'pictured' FROM (${FIRST_PAIRS}) WHERE person_guest_id IS NOT NULL
+  UNION ALL
+  SELECT guest_id, pts, 'challenge' FROM (SELECT DISTINCT p.guest_id, c.id AS cid, c.points AS pts FROM photos p
+    JOIN challenges c ON c.id = p.challenge_id
+    WHERE p.event_id = $ev AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL)`;
 
 /** Rangliste: erledigte Aufgaben (je Aufgabe einmal), gehaltene Rekorde und fotografierte Personen. */
 export function leaderboard(ev: EventRow, limit = 20) {
-  return db.prepare(`SELECT g.id, g.name, SUM(x.pts) AS points, SUM(x.kind <> 'pictured') AS tasks FROM (${POINTS}) x
+  return db.prepare(`SELECT g.id, g.name, g.avatar, SUM(x.pts) AS points, SUM(x.kind <> 'pictured') AS tasks FROM (${POINTS}) x
     JOIN guests g ON g.id = x.guest_id
     WHERE g.blocked = 0
     GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT $limit`).all({ ev: ev.id, pp: ev.settings.personPoints, limit });
+}
+
+/** Tisch-Rangliste: Summe der Punkte aller Gäste eines Tisches (gesperrte zählen nicht). */
+export function teamLeaderboard(ev: EventRow) {
+  const pts = new Map((db.prepare(`SELECT g.team AS team, SUM(x.pts) AS points FROM (${POINTS}) x JOIN guests g ON g.id = x.guest_id
+    WHERE g.blocked = 0 AND g.team IS NOT NULL GROUP BY g.team`).all({ ev: ev.id, pp: ev.settings.personPoints }) as any[]).map((r) => [r.team, r.points]));
+  const members = new Map((db.prepare(`SELECT team, COUNT(*) AS n FROM guests WHERE event_id = ? AND blocked = 0 AND team IS NOT NULL GROUP BY team`)
+    .all(ev.id) as any[]).map((r) => [r.team, r.n]));
+  return ev.settings.tables.map((t) => ({ team: t, points: pts.get(t) ?? 0, members: members.get(t) ?? 0 }))
+    .sort((a, b) => b.points - a.points || b.members - a.members || a.team.localeCompare(b.team, 'de'));
 }
 
 export function guestStats(ev: EventRow, g: Guest) {
@@ -159,18 +173,20 @@ export function records(ev: EventRow, g: Guest | null) {
    Jeder Gast sieht personTasks Namen, tauschen geht nicht. Jedes Paar gibt es nur einmal: Hat Anna mit Ben ein Foto,
    bekommt weder Anna Ben noch Ben Anna noch einmal vorgeschlagen; beide bekommen dafür einmal Punkte.
    Bevorzugt kommen Personen, die bisher selten fotografiert oder ausgeteilt wurden – damit möglichst jeder drankommt. */
-export interface PersonCard { key: string; name: string }
+export interface PersonCard { key: string; name: string; avatar: string | null }
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 
 /** key -> { Anzeigename, Gast-ID (bei gleichen Namen der zuerst angemeldete) }. forHand: ohne als „nicht mehr da“
  *  gemeldete Personen und ohne die, die dieser Gast selbst gemeldet hat. */
-function personPool(ev: EventRow, g: Guest, forHand = false): Map<string, { name: string; id: number }> {
-  const pool = new Map<string, { name: string; id: number }>();
+function personPool(ev: EventRow, g: Guest, forHand = false): Map<string, { name: string; id: number; avatar: string | null }> {
+  const pool = new Map<string, { name: string; id: number; avatar: string | null }>();
   const me = nameKey(g.name);
-  for (const r of db.prepare('SELECT id, name FROM guests WHERE event_id = ? AND blocked = 0 ORDER BY id').all(ev.id) as any[]) {
+  for (const r of db.prepare('SELECT id, name, avatar FROM guests WHERE event_id = ? AND blocked = 0 ORDER BY id').all(ev.id) as any[]) {
     const k = nameKey(r.name);
-    if (k && k !== me && !pool.has(k)) pool.set(k, { name: r.name.replace(/\s+/g, ' ').trim(), id: r.id });
+    const cur = pool.get(k);
+    if (k && k !== me && !cur) pool.set(k, { name: r.name.replace(/\s+/g, ' ').trim(), id: r.id, avatar: r.avatar ?? null });
+    else if (cur && !cur.avatar && r.avatar) cur.avatar = r.avatar;   // gleiches Name, anderes Gerät mit Selfie
   }
   if (forHand) {
     const gone = goneState(ev);
@@ -244,7 +260,7 @@ export function personHand(ev: EventRow, g: Guest): { persons: PersonCard[]; poo
     const ins = db.prepare('INSERT OR REPLACE INTO person_hand (guest_id, person_key, dealt_at) VALUES (?, ?, ?)');
     for (const k of cand.slice(0, n - keep.length)) { ins.run(g.id, k, now()); keep.push(k); }
   }
-  return { persons: keep.map((k) => ({ key: k, name: pool.get(k)!.name })), pool: pool.size };
+  return { persons: keep.map((k) => ({ key: k, name: pool.get(k)!.name, avatar: pool.get(k)!.avatar })), pool: pool.size };
 }
 
 /** Foto mit dieser Person zulässig? again = dieses Paar hat schon ein gemeinsames Foto (keine Punkte mehr). */

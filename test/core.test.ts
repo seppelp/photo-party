@@ -254,3 +254,96 @@ test('„Nicht mehr da“: eigene Liste sofort, ab Schwelle für alle, zurück b
   clearGone(ev, 'dirk');
   assert.equal(goneState(ev).counts.get('dirk'), undefined);
 });
+
+test('Tisch-Teams, Blitz-Challenges, Grüße und Schalter', async () => {
+  const { db, createEvent, createGuest, cleanTeam, cleanSettings } = await import('../src/db.ts');
+  const { teamLeaderboard, guestStats } = await import('../src/bingo.ts');
+  const { startChallenge, endChallenge, activeChallenge, challengeForUpload, challengeForGuest, addGreeting, publicGreetings } = await import('../src/extras.ts');
+  // Schalter und Tischliste werden bereinigt
+  const s = cleanSettings({ bingoOn: false, teamsOn: true, tables: [' Tisch 1 ', 'tisch 1', '', 'Brautpaar', 42], greetingsTo: '  Oma   Erna ' });
+  assert.equal(s.bingoOn, false); assert.deepEqual(s.tables, ['Tisch 1', 'Brautpaar']); assert.equal(s.greetingsTo, 'Oma Erna');
+  const ev = createEvent({ slug: 'extras-test', title: 'X', password: 'probe', settings: { teamsOn: true, tables: ['Tisch 1', 'Tisch 2'] } });
+  if (typeof ev === 'string') throw new Error(ev);
+  assert.equal(cleanTeam(ev, 'tisch 2'), 'Tisch 2'); assert.equal(cleanTeam(ev, 'Tisch 9'), null);
+  const a = createGuest(ev.id, 'Anna', 'Tisch 1').guest;
+  const b = createGuest(ev.id, 'Ben', 'Tisch 1').guest;
+  const c = createGuest(ev.id, 'Carla', 'Tisch 2').guest;
+  // Challenge: läuft, zählt einmal je Gast, neue beendet die alte
+  const ch = startChallenge(ev, { text: 'Alle mit Sonnenbrille!', minutes: 10, points: 5 });
+  if (typeof ch === 'string') throw new Error(ch);
+  assert.equal(typeof startChallenge(ev, { text: 'x' }), 'string');
+  assert.equal(activeChallenge(ev)!.id, ch.id);
+  const shot = (g: any) => db.prepare(`INSERT INTO photos (event_id, guest_id, source, file, created_at, challenge_id) VALUES (?, ?, 'guest', 'x', ?, ?)`).run(ev.id, g.id, new Date().toISOString(), ch.id);
+  shot(a); shot(a); shot(c);
+  assert.equal(guestStats(ev, a).points, 5, 'zwei Fotos, einmal Bonus');
+  assert.equal(challengeForGuest(ev, a)!.done, true); assert.equal(challengeForGuest(ev, b)!.done, false);
+  assert.deepEqual(teamLeaderboard(ev).map((t) => [t.team, t.points, t.members]), [['Tisch 1', 5, 2], ['Tisch 2', 5, 1]]);
+  // Ende: neue Fotos zählen nur noch kurz (Kulanz für Warteschlange), danach nicht mehr
+  assert.ok(endChallenge(ev, ch.id)); assert.equal(activeChallenge(ev), null);
+  assert.ok(challengeForUpload(ev, ch.id), 'kurz nach dem Ende noch gültig');
+  db.prepare('UPDATE challenges SET ends_at = ? WHERE id = ?').run(new Date(Date.now() - 10 * 60_000).toISOString(), ch.id);
+  assert.equal(challengeForUpload(ev, ch.id), null);
+  const ch2 = startChallenge(ev, { text: 'Gruppenfoto', minutes: 5, points: 2 }) as any;
+  startChallenge(ev, { text: 'Tanzfoto', minutes: 5, points: 2 });
+  assert.notEqual(activeChallenge(ev)!.id, ch2.id, 'neue Challenge beendet die laufende');
+  // Grüße: Text nötig, nur eigene Fotos, Freigabe bei Vorab-Moderation
+  assert.equal(typeof addGreeting(ev, a, { text: ' ' }), 'string');
+  const pid = Number(db.prepare(`INSERT INTO photos (event_id, guest_id, source, file, created_at) VALUES (?, ?, 'guest', 'abc', ?)`).run(ev.id, b.id, new Date().toISOString()).lastInsertRowid);
+  assert.equal(typeof addGreeting(ev, a, { text: 'Alles Liebe!', photoId: pid }), 'string', 'fremdes Foto geht nicht');
+  const gr = addGreeting(ev, b, { text: 'Alles Liebe!\n\n\n\nEuer Ben', photoId: pid }) as any;
+  assert.equal(gr.approved, true);
+  const pub = publicGreetings(ev) as any[];
+  assert.equal(pub.length, 1); assert.equal(pub[0].text, 'Alles Liebe!\n\nEuer Ben'); assert.equal(pub[0].file, 'abc');
+  ev.settings.premoderate = true;
+  assert.equal((addGreeting(ev, c, { text: 'Hallo' }) as any).approved, false);
+  assert.equal(publicGreetings(ev).length, 1, 'unfreigegebene Grüße sind nicht öffentlich');
+});
+
+test('Metadaten: Datum und Kamera immer, GPS nur im Umkreis, Rest weg', async () => {
+  const sharp = (await import('sharp')).default;
+  const exifReader = (await import('exif-reader')).default;
+  const { renderImage } = await import('../src/photos.ts');
+  const { fileFor } = await import('../src/photos.ts');
+  const { parseLatLon, distanceM } = await import('../src/exif.ts');
+  assert.deepEqual(parseLatLon('50,5812, 8,6721'), { lat: 50.5812, lon: 8.6721 });
+  assert.equal(parseLatLon('Hochzeit'), null);
+  // Testfoto 300×200, Orientierung 6 (= 90° gedreht anzeigen), mit GPS in Gießen und einer Seriennummer
+  const src = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c33' } }).jpeg().withExif({
+    IFD0: { Make: 'Apple', Model: 'iPhone 15', Software: 'Geheim 1.0' },
+    IFD2: { DateTimeOriginal: '2026:12:20 18:30:05', OffsetTimeOriginal: '+01:00', ExposureTime: '1/125', BodySerialNumber: 'SN-123456' },
+    IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '50/1 34/1 5232/100', GPSLongitudeRef: 'E', GPSLongitude: '8/1 40/1 1956/100' },
+  }).withMetadata({ orientation: 6 }).toBuffer();
+  assert.equal((await sharp(src).metadata()).orientation, 6);
+  const read = async (r: any) => {
+    const m = await sharp(fileFor(999, 'full', r.file)).metadata();
+    return { exif: m.exif ? exifReader(m.exif) as any : null, w: m.width, h: m.height };
+  };
+  // ohne Ort: Kamera + Datum bleiben, GPS/Seriennummer/Software weg, Bild nach EXIF gedreht
+  const r1 = await renderImage(src, 999, 3000, 0, {});
+  const a = await read(r1);
+  assert.equal(a.exif.Image.Make, 'Apple'); assert.equal(a.exif.Image.Model, 'iPhone 15');
+  assert.equal(a.exif.Photo.DateTimeOriginal.toISOString(), '2026-12-20T18:30:05.000Z');
+  assert.equal(a.exif.Photo.OffsetTimeOriginal, '+01:00');
+  assert.ok(Math.abs(a.exif.Photo.ExposureTime - 1 / 125) < 1e-6);
+  assert.equal(a.exif.GPSInfo, undefined, 'kein GPS ohne Freigabe');
+  assert.equal(a.exif.Photo.BodySerialNumber, undefined); assert.equal(a.exif.Image.Software, undefined);
+  assert.ok([undefined, 1].includes(a.exif.Image.Orientation), 'Orientierung normal (Pixel sind schon gedreht)');
+  assert.deepEqual([a.w, a.h], [200, 300]);
+  assert.equal(r1.gpsKept, false);
+  // Location 300 m entfernt: GPS bleibt (genau genug)
+  const near = { lat: 50.5826, lon: 8.6745, radius: 1000 };
+  const r2 = await renderImage(src, 999, 3000, 0, { venue: near });
+  const b = await read(r2);
+  assert.equal(r2.gpsKept, true);
+  const lat = b.exif.GPSInfo.GPSLatitude[0] + b.exif.GPSInfo.GPSLatitude[1] / 60 + b.exif.GPSInfo.GPSLatitude[2] / 3600;
+  const lon = b.exif.GPSInfo.GPSLongitude[0] + b.exif.GPSInfo.GPSLongitude[1] / 60 + b.exif.GPSInfo.GPSLongitude[2] / 3600;
+  assert.ok(distanceM({ lat, lon }, { lat: 50 + 34 / 60 + 52.32 / 3600, lon: 8 + 40 / 60 + 19.56 / 3600 }) < 1, 'Koordinaten bleiben exakt');
+  // Location in Hamburg: GPS fällt weg
+  const r3 = await renderImage(src, 999, 3000, 0, { venue: { lat: 53.55, lon: 9.99, radius: 1000 } });
+  assert.equal((await read(r3)).exif.GPSInfo, undefined);
+  // Vom Browser schon gedreht (X-Oriented): nicht noch einmal drehen
+  const r4 = await renderImage(src, 999, 3000, 0, { oriented: true });
+  const d = await read(r4); assert.deepEqual([d.w, d.h], [300, 200]);
+  // Vorschau ohne Metadaten
+  assert.equal((await sharp(fileFor(999, 'preview', r2.file)).metadata()).exif, undefined);
+});

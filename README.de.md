@@ -9,12 +9,17 @@
 **Für Gäste**
 - Pro Feier eine leicht eintippbare Subdomain (`lisa-tim.party.example.com`) mit Passwort; der QR-Code auf den Tischkarten enthält es schon – scannen, Namen eingeben, fertig
 - **Foto-Bingo:** Jeder Gast sieht 3–5 Aufgaben (einstellbar). Mit einem Foto erledigen, Punkte sammeln, sofort kommt eine neue. Einzelne Aufgaben tauschen oder alle neu mischen. Aufgaben mit *nur einmal* verschwinden für alle, sobald jemand sie erledigt hat; spätere Fotos dazu werden noch angenommen, Punkte gibt es aber nur für das erste. Gäste können eigene Aufgaben anlegen. **Rekord-Aufgaben** (ältester Gast, längste Ehe, weiteste Anreise …): Gäste geben einen Wert an, der beste Wert hält den Rekord und die Punkte – überbieten ist jederzeit erlaubt. Rangliste mit Siegerpodest. **„Foto mit …“:** ein eigener Bereich zeigt jedem Gast eine einstellbare Anzahl Namen anderer angemeldeter Gäste – nicht tauschbar, selten Fotografierte zuerst. Jedes Paar zählt einmal und bringt beiden Punkte; wer zusammen ein Foto hat, bekommt sich gegenseitig nicht mehr vorgeschlagen. Melden mehrere Gäste jemanden als „nicht mehr da“, verschwindet die Person aus allen Listen – bis sie wieder aktiv ist. Je Feier einstellbar, ob Gäste auf dem Bingo oder auf „Fotos teilen“ starten.
+- **Blitz-Challenges:** Du startest in der Verwaltung live eine Aufgabe für alle („Alle mit Sonnenbrille!“, Dauer und Bonuspunkte einstellbar). Sie erscheint sofort als Banner mit Countdown bei allen Gästen und groß in der Diashow; jeder Gast bekommt den Bonus einmal.
+- **Tisch-Teams:** Gäste wählen beim Anmelden (oder später im Menü) ihren Tisch; neben der Einzelwertung gibt es eine Tisch-Rangliste – auch in der Diashow.
+- **Grüße an die Gastgeber:** Gäste schreiben einen Gruß, gern mit Foto. Grüße laufen live in der Diashow zwischen den Fotos und werden in der Verwaltung zum druckbaren Gästebuch (bzw. PDF).
+- **Selfies:** Beim Anmelden oder später übers Profil kann jeder freiwillig ein Selfie machen – es erscheint als Avatar, z. B. auf den „Foto mit …“-Karten und in der Rangliste.
+- **Alles schaltbar:** Foto-Bingo, Rekord-Jagd, „Foto mit …“, Blitz-Challenges, Rangliste, Tisch-Teams und Grüße lassen sich je Feier einzeln ein- und ausschalten.
 - **QR-Code für den 3D-Druck:** 3MF mit Platte und Code (plus Beschriftung) als zwei Teile. Standard: *bündig* – der Code liegt plan in den ersten 2 Schichten, die Unterseite ist die Schauseite (für Mehrfarbsysteme wie AMS). Alternativ *erhaben* mit genau einem Farbwechsel für jeden Drucker. Die Verwaltung zeigt Vorschau und Maße.
 - **Massen-Upload:** Hunderte Fotos auf einmal auswählen. Warteschlange mit Fortschritt, 2 parallel, automatische Wiederholung bei Funkloch, Duplikaterkennung (SHA-256), Bildschirm bleibt an. Bingo-Fotos werden im Browser zwischengespeichert (IndexedDB) und überleben ein Neuladen.
 - Fotos werden im Browser verkleinert (Standard 3000 px, ca. 1–2 MB). Der Server entfernt **alle Metadaten inkl. GPS** und erzeugt Vorschaugrößen.
 - Optionaler **Kommentar** je Foto (nachträglich änderbar)
 - Galerie mit Filtern **Alle · Bingo · Geteilt · Fotobox · Meine**, Großansicht mit Wischen, Download, eigene Fotos löschen, Live-Aktualisierung
-- **Live-Diashow** für Beamer/TV mit QR-Code, Passwort und Top 5 der Rangliste; neue Fotos kommen zuerst
+- **Live-Diashow** für Beamer/TV mit QR-Code, Passwort und Top 5 der Rangliste; neue Fotos kommen zuerst. Läuft ohne Namen: über einen geheimen Diashow-Link aus der Verwaltung oder nur mit dem Feier-Passwort – und darf dann nur anzeigen.
 
 **Für dich (Verwaltung)**
 - Beliebig viele Feiern gleichzeitig, jede mit eigenen Texten, Farben, Schrift, Titelbild und Passwort
@@ -92,7 +97,7 @@ Stattdessen direkt hochladen: `POST https://<adresse>.<BASE_DOMAIN>/api/box/uplo
 ## Daten, Sicherung, Datenschutz
 
 - Alles liegt in `DATA_PATH`: `party.db` (SQLite, WAL) und `events/<id>/{full,preview,thumb}/`. Den Ordner sichern: Die App legt stündlich eine konsistente Kopie der Datenbank unter `backup/party.db` ab (`DB_SNAPSHOT_MINUTES`) – diese Datei plus `events/` sichern, nicht die laufende `party.db` samt WAL.
-- Fotos werden ohne Metadaten gespeichert (kein GPS). Gästenamen sind, was Gäste eintippen. Eine gelöschte Feier entfernt alle ihre Fotos und Daten.
+- In den Originalen bleiben nur Aufnahmedatum und Kamera erhalten, alle anderen Metadaten werden entfernt. Der Aufnahmeort (GPS) bleibt nur, wenn die Feier das einschaltet, und nur bei Fotos im Umkreis von 1 km um die Location – Fotos von zu Hause oder aus dem Urlaub verlieren ihn. Vorschauen und Thumbnails haben keine Metadaten. Gästenamen sind, was Gäste eintippen. Eine gelöschte Feier entfernt alle ihre Fotos und Daten.
 - Gäste-Passwörter liegen bewusst im Klartext (sie stehen auf den Tischkarten); Passwörter von Verwaltung und Gastgebern sind mit scrypt gehasht. Anmeldeversuche werden gebremst, schreibende Anfragen sind gegen CSRF geschützt.
 
 ## Lizenz

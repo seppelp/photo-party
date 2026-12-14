@@ -1,0 +1,25 @@
+/* Gästebuch zum Drucken (A4) – nutzt die Feierfarben (--party-*) */
+@page { size: A4; margin: 16mm 15mm; }
+body { background: #f3f1ed; color: var(--party-text, #2e2723); }
+.toolbar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 12px 20px; background: #fff; border-bottom: 1px solid #ddd; font-size: 14px; }
+#book { max-width: 210mm; margin: 24px auto; background: #fff; box-shadow: 0 6px 30px rgb(0 0 0 / .08); padding: 18mm 16mm; }
+.cover { text-align: center; padding: 30mm 0 24mm; break-after: page; }
+.cover-img { width: 100%; max-height: 110mm; object-fit: cover; border-radius: 6mm; margin-bottom: 14mm; }
+.kicker { letter-spacing: .3em; text-transform: uppercase; font-size: 11pt; color: var(--party-accent, #c9a27e); margin: 0 0 6mm; }
+.cover h1 { font: 600 34pt/1.1 var(--font-head, Georgia, serif); margin: 0 0 4mm; color: var(--party-primary, #7a5c4f); }
+.cover .sub { font-size: 13pt; margin: 0 0 14mm; opacity: .8; }
+.cover .count { font-size: 11pt; opacity: .7; }
+.entries { columns: 2; column-gap: 10mm; }
+.entry { break-inside: avoid; margin: 0 0 9mm; padding: 6mm; border-radius: 4mm; background: color-mix(in oklab, var(--party-bg, #fbf7f2) 70%, #fff);
+  border: 0.3mm solid color-mix(in oklab, var(--party-accent, #c9a27e) 40%, transparent); }
+.entry img { width: 100%; border-radius: 3mm; margin-bottom: 4mm; display: block; }
+blockquote { margin: 0 0 3mm; font: 400 12pt/1.5 var(--font-head, Georgia, serif); white-space: normal; }
+.by { margin: 0; font-size: 10pt; font-weight: 600; color: var(--party-primary, #7a5c4f); }
+.by span { font-weight: 400; opacity: .6; margin-left: 2mm; }
+.empty { text-align: center; opacity: .6; }
+@media print {
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  #book { box-shadow: none; margin: 0; padding: 0; max-width: none; }
+}
+@media (max-width: 700px) { .entries { columns: 1; } #book { padding: 8mm; } }

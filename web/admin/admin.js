@@ -112,17 +112,19 @@ function renderEvent() {
   const ev = S.current;
   location.hash = `ev-${ev.id}-${S.tab}`;
   const TABS = [['overview', 'Übersicht'], ['settings', 'Design & Einstellungen'], ['tasks', 'Aufgaben'], ['photos', 'Fotos'], ['guests', 'Gäste']];
+  if (ev.settings.greetingsOn) TABS.push(['greetings', 'Grüße']);
+  if (S.tab === 'greetings' && !ev.settings.greetingsOn) S.tab = 'overview';
   main.innerHTML = `
     <div class="ev-head">
       <div><h2>${esc(ev.title)}</h2>
         <div class="ev-url-row"><a class="ev-url" href="${ev.url}" target="_blank" rel="noopener">${esc(ev.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}${icon('external')}</a>${copyBtn(ev.url, 'Adresse kopieren')}</div></div>
       <div class="row gap"><a class="btn" href="/karten.html?id=${ev.id}" target="_blank">${icon('printer')}Tischkarten</a>
-      <a class="btn" href="${ev.url}?k=${encodeURIComponent(ev.password)}&next=diashow" target="_blank" rel="noopener">${icon('slideshow')}Diashow</a></div>
+      <a class="btn" href="${ev.show_url}" target="_blank" rel="noopener">${icon('slideshow')}Diashow</a></div>
     </div>
     <nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'active' : ''}">${l}${k === 'photos' && ev.stats.pending ? ` <span class="count">${ev.stats.pending}</span>` : ''}</button>`).join('')}</nav>
     <div id="tab"></div>`;
   for (const b of $$('.tabs button', main)) b.addEventListener('click', () => { S.tab = b.dataset.tab; renderEvent(); });
-  ({ overview: renderOverview, settings: renderSettings, tasks: renderTasks, photos: renderPhotos, guests: renderGuests })[S.tab]();
+  ({ overview: renderOverview, settings: renderSettings, tasks: renderTasks, photos: renderPhotos, guests: renderGuests, greetings: renderGreetings })[S.tab]();
 }
 
 /* ---------- Übersicht ---------- */
@@ -143,6 +145,7 @@ async function renderOverview() {
           <a class="btn" href="/karten.html?id=${ev.id}" target="_blank">${icon('printer')}Tischkarten (A6)</a>
           <a class="btn" href="/karten.html?id=${ev.id}&format=poster" target="_blank">${icon('printer')}Aushang (A4)</a>
           <a class="btn" href="/api/admin/events/${ev.id}/qr.svg?pw=1" download="${ev.slug}-qr.svg">${icon('download')}QR als SVG</a>
+          <button class="btn" type="button" data-copy="${esc(ev.show_url)}">${icon('copy')}Diashow-Link</button>
           <button class="btn" type="button" id="qr3d-btn">${icon('download')}QR für 3D-Druck</button>
         </div>
       </div>
@@ -308,6 +311,10 @@ function renderSettings() {
         ${chk('premoderate', 'Erst nach Freigabe sichtbar', 'Neue Gäste-Fotos erscheinen erst, wenn du sie unter „Fotos“ freigibst.')}
         ${chk('guestDownload', 'Gäste dürfen Bilder herunterladen', 'In voller Größe aus der Großansicht.')}
         ${chk('boxVisible', 'Fotobox-Bilder in der Galerie zeigen', 'Gäste können außerdem nach Bingo, Geteilt und Fotobox filtern.')}
+        <p class="small muted" style="margin:4px 0 8px">Aufnahmedatum und Kamera bleiben in den Originalen immer erhalten; alle anderen Metadaten werden entfernt.</p>
+        ${chk('keepGps', 'Aufnahmeort behalten (nur auf der Feier)', 'GPS bleibt nur bei Fotos, die im Umkreis von 1 km um die Location entstanden sind – Fotos von zu Hause, aus dem Urlaub usw. verlieren ihn weiterhin. Gäste sehen einen Hinweis.')}
+        <label>Ort der Feier (Koordinaten)<input name="venue" value="${s.venueLat !== null && s.venueLat !== undefined ? `${s.venueLat}, ${s.venueLon}` : ''}" placeholder="50.5812, 8.6721" inputmode="decimal">
+          <small class="muted">In Google Maps rechts auf die Location klicken und die Zahlen oben im Menü anklicken – dann hier einfügen. Ohne Ort bleibt GPS immer aus.</small></label>
         <label>Fotobox-Galerie (Link) <input name="boxGalleryUrl" type="url" value="${esc(s.boxGalleryUrl ?? '')}" placeholder="https://fotobox.example.com/galerie/lisa-tim/" ${S.me.role === 'host' ? 'readonly' : ''}>
           <small class="muted">Die Galerie, auf die die Fotobox per FTP hochlädt. Neue Bilder werden jede Minute übernommen; leer = kein Abgleich.</small></label>
         <div class="form-grid">
@@ -315,9 +322,21 @@ function renderSettings() {
           <label>Hochladen möglich bis (leer = unbegrenzt)<input type="date" name="uploadUntil" value="${s.uploadUntil}"></label>
         </div>
       </fieldset>
+      <fieldset><legend>Funktionen</legend>
+        <p class="small muted" style="margin:0 0 8px">Was Gäste bei dieser Feier sehen. Ist kein Spiel an, verschwindet der Bingo-Bereich ganz und Gäste landen direkt beim Teilen.</p>
+        ${chk('bingoOn', 'Foto-Bingo', 'Aufgabenkarten mit Punkten (Aufgaben unter „Aufgaben“).')}
+        ${chk('recordsOn', 'Rekord-Jagd', 'Ältester Gast, weiteste Anreise … – der beste Wert holt die Punkte.')}
+        ${chk('personsOn', '„Foto mit …“', 'Namen anderer Gäste, je Paar einmal Punkte für beide.')}
+        ${chk('challengesOn', 'Blitz-Challenges', 'Du startest live eine Aufgabe für alle, mit Countdown und Bonuspunkten (unter „Aufgaben“).')}
+        ${chk('leaderboard', 'Rangliste', 'In der App und in der Diashow.')}
+        ${chk('teamsOn', 'Tisch-Teams', 'Gäste wählen beim Anmelden ihren Tisch; dazu gibt es eine Tisch-Rangliste.')}
+        <label>Tische (einer pro Zeile)<textarea name="tables" rows="4" placeholder="Tisch 1&#10;Tisch 2&#10;Brautpaar-Tisch">${esc((s.tables ?? []).join('\n'))}</textarea>
+          <small class="muted">Nur nötig, wenn Tisch-Teams an sind. Umbenennen trennt bereits gewählte Tische.</small></label>
+        ${chk('greetingsOn', 'Grüße', 'Gäste schreiben einen Gruß (gern mit Foto) – läuft in der Diashow und wird zum Gästebuch.')}
+        <label>Grüße an …<input name="greetingsTo" maxlength="60" value="${esc(s.greetingsTo ?? 'das Brautpaar')}" placeholder="das Brautpaar"><small class="muted">z. B. „das Brautpaar“, „Oma Erna“, „das Geburtstagskind“.</small></label>
+      </fieldset>
       <fieldset><legend>Foto-Bingo</legend>
         ${chk('guestTasks', 'Gäste dürfen eigene Aufgaben anlegen', 'Landen sofort im Pool; du kannst sie unter „Aufgaben“ ausblenden.')}
-        ${chk('leaderboard', 'Rangliste zeigen', 'In der App und in der Diashow.')}
         <div class="form-grid">
           <label>Sichtbare Aufgaben je Gast<input type="number" name="handSize" min="1" max="6" value="${s.handSize}"></label>
           <label>Diashow: Sekunden je Bild<input type="number" name="slideshowSeconds" min="3" max="60" value="${s.slideshowSeconds}"></label>
@@ -359,10 +378,12 @@ function renderSettings() {
       title: f.title.value, subtitle: f.subtitle.value, date: f.date.value, welcome: f.welcome.value, slug: f.slug.value.trim(), password: f.password.value,
       theme: { primary: f.c_primary.value, accent: f.c_accent.value, bg: f.c_bg.value, text: f.c_text.value, font: f.font.value },
       settings: {
-        startTab: f.startTab.value, visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
+        startTab: f.startTab.value, keepGps: f.keepGps.checked, venue: f.venue.value, visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
         guestTasks: f.guestTasks.checked, leaderboard: f.leaderboard.checked, maxEdge: Number(f.maxEdge.value), uploadUntil: f.uploadUntil.value,
         handSize: Number(f.handSize.value), slideshowSeconds: Number(f.slideshowSeconds.value),
         personTasks: Number(f.personTasks.value), personPoints: Number(f.personPoints.value), goneReports: Number(f.goneReports.value),
+        bingoOn: f.bingoOn.checked, recordsOn: f.recordsOn.checked, personsOn: f.personsOn.checked, challengesOn: f.challengesOn.checked,
+        teamsOn: f.teamsOn.checked, tables: f.tables.value.split('\n').map((x) => x.trim()).filter(Boolean), greetingsOn: f.greetingsOn.checked, greetingsTo: f.greetingsTo.value,
       },
     };
     try { S.current = await api(`/api/admin/events/${ev.id}`, { method: 'PUT', json: body }); await loadEvents(); renderEvent(); toast('Gespeichert ✓'); }
@@ -377,6 +398,7 @@ async function renderTasks() {
   S.pools = pools;
   const active = tasks.filter((t) => !t.hidden).length;
   $('#tab').innerHTML = `
+    ${ev.settings.challengesOn ? '<section class="card challenge-card" id="challenge-box"></section>' : ''}
     <p class="help-line">${active} aktive Aufgaben · Gäste sehen je ${ev.settings.handSize} gleichzeitig.</p>
     <details class="help-box"><summary>${icon('chevron-down')}So funktionieren Punkte, „Nur einmal“ und Rekorde</summary><p><b>Punkte</b>: so viel zählt die Aufgabe in der Rangliste, wenn ein Gast sie mit einem Foto erledigt (schwierige Aufgaben ruhig höher bewerten). <b>Nur einmal</b>: wer sie zuerst erledigt, bekommt die Punkte – danach verschwindet sie aus den Karten. Wer sie noch offen hatte, kann trotzdem ein Foto dazu hochladen; das landet in der Galerie, bringt aber keine Punkte mehr. <b>Rekord</b>: Gäste geben beim Foto einen Wert an (z. B. Alter, Ehejahre, km Anreise); der beste Wert hält den Rekord und bekommt die Punkte, überbieten ist jederzeit erlaubt. Rekorde stehen für alle sichtbar in der „Rekord-Jagd“ statt in den Bingo-Karten.</p></details>
     <div class="add-row">
@@ -399,6 +421,7 @@ async function renderTasks() {
       <td><span class="tag">${t.guest ? `Gast: ${esc(t.guest)}` : esc(t.source || '–')}</span></td>
       <td><button class="icon-btn del" aria-label="Löschen" title="Löschen">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
   const patch = (id, json) => api(`/api/admin/events/${ev.id}/tasks/${id}`, { method: 'PATCH', json }).catch((e) => toast(e.message));
+  renderChallengeBox();
   $('#import').addEventListener('click', async () => {
     const r = await api(`/api/admin/events/${ev.id}/import`, { method: 'POST', json: { poolId: Number($('#pool-sel').value) } });
     toast(`${r.imported} Aufgaben übernommen`); renderTasks();
@@ -488,8 +511,8 @@ async function renderGuests() {
   const r = await api(`/api/admin/events/${ev.id}/guests`);
   const pts = new Map(r.leaderboard.map((x) => [x.id, x]));
   $('#tab').innerHTML = `<p class="help-line" style="margin-bottom:12px">${r.guests.length} Anmeldungen · Gesperrte Gäste können nichts mehr hochladen und fallen aus der Rangliste.</p>
-    <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>„Nicht mehr da“</th><th>Gesperrt</th></tr></thead><tbody>
-    ${r.guests.map((g) => `<tr data-id="${g.id}" class="${g.blocked ? 'hidden-row' : ''}"><td><span class="guest-cell"><span class="avatar sm">${esc(initial(g.name))}</span><b>${esc(g.name)}</b></span></td><td class="num">${g.photos}</td><td class="num">${pts.get(g.id)?.points ?? 0}</td>
+    <div class="table-wrap"><table><thead><tr><th>Name</th>${ev.settings.teamsOn ? '<th>Tisch</th>' : ''}<th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>„Nicht mehr da“</th><th>Gesperrt</th></tr></thead><tbody>
+    ${r.guests.map((g) => `<tr data-id="${g.id}" class="${g.blocked ? 'hidden-row' : ''}"><td><span class="guest-cell"><span class="avatar sm">${esc(initial(g.name))}</span><b>${esc(g.name)}</b></span></td>${ev.settings.teamsOn ? `<td>${esc(g.team ?? '–')}</td>` : ''}<td class="num">${g.photos}</td><td class="num">${pts.get(g.id)?.points ?? 0}</td>
       <td>${timeAgo(g.last_seen)}</td><td>${timeAgo(g.created_at)}</td>
       <td>${g.goneReports ? `<span class="badge ${g.gone ? 'warn' : ''}">${g.goneReports}/${r.goneThreshold}${g.gone ? ' · ausgeblendet' : ''}</span> <button class="btn ghost small gone-reset" type="button">Zurücksetzen</button>` : '<span class="muted">–</span>'}</td>
       <td><input type="checkbox" class="blk switch" ${g.blocked ? 'checked' : ''} aria-label="Gesperrt"></td></tr>`).join('')}</tbody></table></div>`;
@@ -504,6 +527,75 @@ async function renderGuests() {
     const tr = e.target.closest('tr');
     await api(`/api/admin/events/${ev.id}/guests/${tr.dataset.id}`, { method: 'PATCH', json: { blocked: e.target.checked } });
     tr.classList.toggle('hidden-row', e.target.checked);
+  });
+}
+
+/* ================================================================ Blitz-Challenges */
+const CH_IDEAS = ['Alle mit Sonnenbrille!', 'Ein Gruppenfoto mit mindestens 8 Leuten', 'Das beste Tanzfoto', 'Der schönste Kuss', 'Etwas Blaues', 'Ein Selfie mit dem Brautpaar', 'Die verrückteste Grimasse', 'Alle Hände hoch!'];
+let chTimer;
+async function renderChallengeBox() {
+  const ev = S.current, box = $('#challenge-box');
+  if (!box) return;
+  clearInterval(chTimer);
+  const r = await api(`/api/admin/events/${ev.id}/challenges`).catch(() => null);
+  if (!r || !$('#challenge-box')) return;
+  const a = r.active;
+  const past = r.list.filter((c) => !a || c.id !== a.id);
+  box.innerHTML = `
+    <h3>${icon('bolt')}Blitz-Challenge</h3>
+    ${a ? `<div class="ch-live"><span class="ch-dot"></span><div><b>${esc(a.text)}</b><small><span id="ch-left"></span> · ${a.points} Bonuspunkte · ${r.list.find((c) => c.id === a.id)?.photos ?? 0} Fotos</small></div>
+      <button class="btn" id="ch-end">Beenden</button></div>`
+    : `<p class="small muted">Startet eine Aufgabe für alle – sie erscheint sofort bei allen Gästen oben und groß in der Diashow, mit Countdown. Jeder Gast bekommt die Bonuspunkte einmal.</p>`}
+    <form id="ch-form" class="ch-form">
+      <input name="text" maxlength="160" required placeholder="z. B. „Alle mit Sonnenbrille!“" list="ch-ideas">
+      <datalist id="ch-ideas">${CH_IDEAS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+      <label class="ch-num">Minuten<input name="minutes" type="number" min="1" max="120" value="10"></label>
+      <label class="ch-num">Punkte<input name="points" type="number" min="1" max="20" value="3"></label>
+      <button class="btn primary">${icon('bolt')}${a ? 'Neue starten' : 'Starten'}</button>
+    </form>
+    ${past.length ? `<details class="ch-past"><summary>${past.length} bisherige</summary><ul>${past.map((c) => `<li><b>${esc(c.text)}</b> <span class="muted small">${timeAgo(c.starts_at)} · ${c.photos} Fotos von ${c.guests} Gästen · ${c.points} P.</span></li>`).join('')}</ul></details>` : ''}`;
+  if (a) {
+    const tick = () => { const s = Math.max(0, Math.round((Date.parse(a.ends_at) - Date.now()) / 1000)); const el = $('#ch-left'); if (!el) return clearInterval(chTimer); el.textContent = `noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (!s) { clearInterval(chTimer); renderChallengeBox(); } };
+    tick(); chTimer = setInterval(tick, 1000);
+    $('#ch-end').addEventListener('click', async () => { await api(`/api/admin/events/${ev.id}/challenges/${a.id}/end`, { method: 'POST' }); renderChallengeBox(); });
+  }
+  $('#ch-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (a && !confirm('Die laufende Challenge wird beendet. Neue starten?')) return;
+    try { await api(`/api/admin/events/${ev.id}/challenges`, { method: 'POST', json: { text: f.text.value, minutes: Number(f.minutes.value), points: Number(f.points.value) } }); toast('Challenge läuft ⚡'); renderChallengeBox(); }
+    catch (er) { toast(er.message); }
+  });
+}
+
+/* ================================================================ Grüße */
+async function renderGreetings() {
+  const ev = S.current;
+  const r = await api(`/api/admin/events/${ev.id}/greetings`);
+  const g = r.greetings;
+  $('#tab').innerHTML = `
+    <div class="row gap" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+      <p class="help-line" style="margin:0">${g.length} ${g.length === 1 ? 'Gruß' : 'Grüße'} an ${esc(ev.settings.greetingsTo)}${g.some((x) => !x.approved) ? ` · ${g.filter((x) => !x.approved).length} warten auf Freigabe` : ''}</p>
+      <a class="btn primary" href="/gaestebuch.html?id=${ev.id}" target="_blank">${icon('printer')}Gästebuch drucken</a>
+    </div>
+    ${g.length ? `<div class="greet-list">${g.map((x) => `
+      <article class="greet ${x.hidden ? 'is-hidden' : ''} ${x.approved ? '' : 'is-pending'}" data-id="${x.id}">
+        ${x.file ? `<img src="/admin-img/${ev.id}/thumb/${x.file}.webp" alt="" loading="lazy">` : ''}
+        <div class="greet-body"><p>${esc(x.text).replace(/\n/g, '<br>')}</p><small class="muted">${esc(x.guest)} · ${timeAgo(x.at)}</small></div>
+        <div class="greet-actions">
+          ${x.approved ? '' : `<button class="btn primary small g-ok">${icon('check')}Freigeben</button>`}
+          <button class="btn small g-hide">${x.hidden ? 'Einblenden' : 'Ausblenden'}</button>
+          <button class="icon-btn danger g-del" title="Löschen" aria-label="Löschen">${icon('trash')}</button>
+        </div>
+      </article>`).join('')}</div>` : '<div class="empty">Noch keine Grüße. Gäste finden „Gruß schreiben“ unter „Teilen“ und im Menü.</div>'}`;
+  $('.greet-list')?.addEventListener('click', async (e) => {
+    const el = e.target.closest('.greet'); if (!el) return;
+    const id = el.dataset.id, x = g.find((y) => String(y.id) === id);
+    if (e.target.closest('.g-ok')) await api(`/api/admin/events/${ev.id}/greetings/${id}`, { method: 'PATCH', json: { approved: true } });
+    else if (e.target.closest('.g-hide')) await api(`/api/admin/events/${ev.id}/greetings/${id}`, { method: 'PATCH', json: { hidden: !x.hidden } });
+    else if (e.target.closest('.g-del')) { if (!confirm('Diesen Gruß endgültig löschen?')) return; await api(`/api/admin/events/${ev.id}/greetings/${id}`, { method: 'DELETE' }); }
+    else return;
+    renderGreetings();
   });
 }
 

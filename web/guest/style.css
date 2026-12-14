@@ -252,3 +252,48 @@ label > span.hint { display: inline; margin: 0 0 0 4px; }
 .link-btn { background: none; border: 0; padding: 4px 0; font: inherit; font-size: var(--fs-13); color: var(--text-muted);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .link-btn:hover { color: var(--text); }
+
+/* Selfies als Avatar */
+.avatar.has-img { padding: 0; overflow: hidden; background: var(--surface-2); }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.avatar.xl { width: 88px; height: 88px; font-size: 34px; }
+.selfie-head { display: flex; gap: var(--sp-4); align-items: center; margin-bottom: var(--sp-4); }
+.selfie-head h3 { margin: 0 0 4px !important; }
+.selfie-head p { margin: 0; }
+.selfie-actions { display: grid; gap: var(--sp-2); }
+.selfie-actions .btn { justify-content: center; }
+dialog.busy { pointer-events: none; opacity: .7; }
+.ranking .r-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ranking .r-name .avatar { flex: none; }
+.rank-seg { margin: 0 0 var(--sp-4); }
+
+/* Blitz-Challenge-Banner */
+.ch-banner { position: relative; margin: 0 0 var(--sp-5); padding: var(--sp-4); border-radius: var(--r-xl); color: var(--text);
+  background: linear-gradient(135deg, color-mix(in oklab, var(--warning) 22%, var(--surface)), color-mix(in oklab, var(--accent) 14%, var(--surface)));
+  border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); box-shadow: var(--shadow-2, var(--shadow-1)); animation: ch-in .4s var(--ease-out, ease-out); }
+@keyframes ch-in { from { transform: translateY(-8px); opacity: 0; } }
+.ch-b-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-13); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--warning); }
+.ch-b-bolt { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--warning); color: #fff; }
+.ch-b-bolt .i { width: 16px; height: 16px; }
+.ch-b-time { margin-left: auto; font: 700 var(--fs-17)/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text); }
+.ch-banner.urgent .ch-b-time { color: var(--danger, #c0392b); animation: ch-blink 1s steps(2) infinite; }
+@keyframes ch-blink { 50% { opacity: .35; } }
+.ch-b-text { margin: 8px 0 12px; font: 600 var(--fs-20, 20px)/1.25 var(--font-head); }
+.ch-b-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ch-b-foot .ch-b-shoot { margin-left: auto; min-height: 40px; }
+.ch-banner.done { border-color: color-mix(in oklab, var(--success) 45%, transparent); }
+
+/* Gruß schreiben */
+.greet-cta { display: flex; align-items: center; gap: var(--sp-3); width: 100%; margin: 0 0 var(--sp-4); padding: var(--sp-4); text-align: left; cursor: pointer;
+  border-radius: var(--r-xl); border: 1px solid color-mix(in oklab, var(--accent-2) 35%, transparent); color: var(--text); font: inherit;
+  background: linear-gradient(135deg, var(--accent-2-soft), var(--surface)); }
+.greet-cta:hover { border-color: var(--accent-2); }
+.greet-cta-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--accent-2); color: #fff; }
+.greet-cta b { display: block; font-size: var(--fs-16, 16px); }
+.greet-cta small { color: var(--text-muted); }
+#greet-text { width: 100%; }
+.greet-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: var(--sp-3) 0; }
+#greet-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: var(--r-lg); }
+.greet-mine { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--border); font-size: var(--fs-14); }
+.greet-mine img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; flex: none; }
+.greet-mine p { margin: 0; }

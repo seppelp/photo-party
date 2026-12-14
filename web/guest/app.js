@@ -2,6 +2,14 @@
 import { $, $$, api, applyTheme, esc, timeAgo, toast, wireDialogs, icon } from '/shared/common.js';
 
 const initial = (n) => [...String(n ?? '').trim()][0] ?? '🙂';
+/** Inhalt eines Avatars: Selfie, sonst Anfangsbuchstabe. */
+const avatarInner = (name, file) => (file ? `<img src="/img/avatar/${file}.webp" alt="" loading="lazy">` : esc(initial(name)));
+function renderMe() {
+  for (const el of $$('.me-name')) el.textContent = state.me.name;
+  for (const el of $$('.me-initial')) { el.innerHTML = avatarInner(state.me.name, state.me.avatar); el.classList.toggle('has-img', !!state.me.avatar); }
+  $('#selfie-row-text').textContent = state.me.avatar ? 'Selfie ändern' : 'Selfie machen';
+  $('#team-hint').textContent = state.me.team ?? 'noch keiner';
+}
 
 const state = {
   event: null, settings: null, me: null,
@@ -45,6 +53,9 @@ function showLogin() {
   if (k) { $('#login-pw').value = k; history.replaceState(null, '', location.pathname + (params.get('next') ? `?next=${params.get('next')}` : '')); }
   const saved = localStorage.getItem('party-name');
   if (saved) $('#login-name').value = saved;
+  const tables = state.settings.teamsOn ? state.settings.tables : [];
+  $('#login-team-wrap').hidden = !tables.length;
+  $('#login-team').innerHTML = '<option value="">– später wählen –</option>' + tables.map((t) => `<option>${esc(t)}</option>`).join('');
   (k ? $('#login-name') : $('#login-pw')).focus();
 }
 $('#login-form').addEventListener('submit', async (e) => {
@@ -52,8 +63,9 @@ $('#login-form').addEventListener('submit', async (e) => {
   const btn = e.submitter ?? $('#login-form button'); btn.disabled = true;
   $('#login-error').textContent = '';
   try {
-    const r = await api('/api/login', { method: 'POST', json: { password: $('#login-pw').value, name: $('#login-name').value } });
+    const r = await api('/api/login', { method: 'POST', json: { password: $('#login-pw').value, name: $('#login-name').value, team: $('#login-team').value || null } });
     state.me = r.guest;
+    state.justLoggedIn = true;
     localStorage.setItem('party-name', r.guest.name);
     if (params.get('next') === 'diashow') { location.href = '/diashow'; return; }
     $('#login').hidden = true;
@@ -65,20 +77,31 @@ $('#login-form').addEventListener('submit', async (e) => {
 /* ================================================================ App */
 function startApp() {
   $('#login').hidden = true; $('#app').hidden = false;
-  $('#nav-ranking').hidden = !state.settings.leaderboard;
-  $('#newtask-btn').hidden = !state.settings.guestTasks;
+  const S = state.settings;
+  const games = S.bingoOn || S.recordsOn || S.personsOn || S.challengesOn;
+  $('#nav-ranking').hidden = !S.leaderboard || !games;
+  $('.bottomnav [data-tab="bingo"]').hidden = !games;
+  $('#bingo-hand').hidden = !S.bingoOn;
+  $('#newtask-btn').hidden = !S.guestTasks;
+  $('#tab-bingo .intro h2').textContent = S.bingoOn ? 'Foto-Bingo' : 'Spiele';
+  $('#tab-bingo .intro p:not(.stats)').textContent = S.bingoOn ? 'Löse Aufgaben mit einem Foto und sammle Punkte.' : 'Mach mit und sammle Punkte.';
+  $('#greet-btn').hidden = $('#greet-menu').hidden = !S.greetingsOn;
+  $('.greet-cta-title').textContent = `Gruß an ${S.greetingsTo}`;
+  $('#team-btn').hidden = !S.teamsOn;
+  $('#rank-seg').hidden = !S.teamsOn;
+  renderMe();
+  if (state.justLoggedIn && !state.me.avatar) setTimeout(openSelfie, 400);
   $('#closed-note').hidden = !state.settings.uploadsClosed;
+  $('#gps-note').hidden = !state.settings.keepGps;
   $('#dropzone').hidden = !!state.settings.uploadsClosed;
   $('#own-only-hint').hidden = state.settings.visibility !== 'own';
   // Bei „nur eigene Bilder“ gibt es nur Meine, Bingo und Geteilt (alles eigene)
   for (const b of $$('.seg-btn')) if (state.settings.visibility === 'own' && ['all', 'box'].includes(b.dataset.filter)) b.hidden = true;
   if (state.settings.visibility === 'own') { state.gallery.filter = 'mine'; for (const b of $$('.seg-btn')) b.classList.toggle('active', b.dataset.filter === 'mine'); }
-  for (const el of $$('.me-name')) el.textContent = state.me.name;
-  for (const el of $$('.me-initial')) el.textContent = initial(state.me.name);
-  const home = state.settings.startTab === 'share' ? 'share' : 'bingo';
+  const home = state.settings.startTab === 'share' || !games ? 'share' : 'bingo';
   if (home === 'share') $('.bottomnav').prepend($('.bottomnav [data-tab="share"]'));
   const start = location.hash.slice(1);
-  showTab(['bingo', 'share', 'gallery', 'ranking'].includes(start) ? start : home);
+  showTab(['share', 'gallery', ...(games ? ['bingo'] : []), ...(games && S.leaderboard ? ['ranking'] : [])].includes(start) ? start : home);
   loadHand();
   connectStream();
   restoreQueue();
@@ -106,6 +129,8 @@ async function loadHand() {
     state.records = r.records ?? [];
     state.persons = r.persons ?? [];
     state.personPool = r.personPool ?? 0;
+    state.challenge = r.challenge ?? null;
+    renderChallenge();
     renderStats(r.stats);
     renderHand();
     renderPersons();
@@ -141,10 +166,37 @@ function renderHand() {
       </div>
     </article>`).join('');
 }
+/* ---------- Blitz-Challenge: Banner mit Countdown über allen Bereichen ---------- */
+let chTick;
+function renderChallenge() {
+  const c = state.challenge, el = $('#challenge-banner');
+  clearInterval(chTick);
+  if (!c) { el.hidden = true; return; }
+  const busy = queue.some((q) => q.challenge?.id === c.id && !['done', 'error'].includes(q.status));
+  el.hidden = false;
+  el.classList.toggle('done', c.done);
+  el.innerHTML = `
+    <div class="ch-b-head"><span class="ch-b-bolt">${icon('bolt')}</span><span class="ch-b-label">Blitz-Challenge</span><span class="ch-b-time" id="ch-b-time"></span></div>
+    <p class="ch-b-text">${esc(c.text)}</p>
+    <div class="ch-b-foot"><span class="badge">${c.done ? '✓ Du bist dabei!' : `+${c.points} Bonuspunkte`}</span><span class="muted small">${c.photos} ${c.photos === 1 ? 'Foto' : 'Fotos'} bisher</span>
+      <button class="btn ${c.done ? '' : 'primary'} small ch-b-shoot" ${state.settings.uploadsClosed || busy ? 'disabled' : ''}>${busy ? 'Lädt …' : `${icon('camera')} ${c.done ? 'Noch eins' : 'Foto machen'}`}</button></div>`;
+  const tick = () => {
+    const s = Math.max(0, Math.round((Date.parse(c.endsAt) - Date.now()) / 1000));
+    const t = $('#ch-b-time'); if (t) t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    el.classList.toggle('urgent', s <= 60);
+    if (!s) { clearInterval(chTick); state.challenge = null; setTimeout(() => { el.hidden = true; loadHand(); }, 1500); }
+  };
+  tick(); chTick = setInterval(tick, 1000);
+}
+$('#challenge-banner').addEventListener('click', (e) => {
+  if (!e.target.closest('.ch-b-shoot') || !state.challenge) return;
+  delete taskInput.dataset.task; delete taskInput.dataset.person; taskInput.dataset.challenge = String(state.challenge.id); taskInput.click();
+});
+
 /* ---------- „Foto mit …“: Namen anderer Gäste ---------- */
-const isGame = (q) => !!(q.taskId || q.person);
+const isGame = (q) => !!(q.taskId || q.person || q.challenge);
 function renderPersons() {
-  const on = (state.settings.personTasks ?? 0) > 0;
+  const on = !!state.settings.personsOn;
   $('#persons').hidden = !on;
   if (!on) return;
   const pts = state.settings.personPoints ?? 1;
@@ -152,7 +204,7 @@ function renderPersons() {
   const list = state.persons ?? [];
   $('#person-list').innerHTML = list.length ? list.map((p) => `
     <article class="person ${busy.has(p.key) ? 'busy' : ''}" data-key="${esc(p.key)}">
-      <span class="avatar person-av" aria-hidden="true">${esc(initial(p.name))}</span>
+      <span class="avatar person-av ${p.avatar ? 'has-img' : ''}" aria-hidden="true">${avatarInner(p.name, p.avatar)}</span>
       <div class="person-body">
         <p class="person-text">Mach ein Foto mit <b>${esc(p.name)}</b></p>
         <div class="person-meta"><span class="badge">+${pts} für euch beide</span><button class="link-btn person-gone" type="button">Nicht mehr da?</button></div>
@@ -166,7 +218,7 @@ function renderPersons() {
 $('#person-list').addEventListener('click', (e) => {
   const card = e.target.closest('.person'); if (!card) return;
   const key = card.dataset.key;
-  if (e.target.closest('.person-shoot')) { delete taskInput.dataset.task; taskInput.dataset.person = key; taskInput.click(); }
+  if (e.target.closest('.person-shoot')) { delete taskInput.dataset.task; delete taskInput.dataset.challenge; taskInput.dataset.person = key; taskInput.click(); }
   if (e.target.closest('.person-gone')) {
     const p = (state.persons ?? []).find((x) => x.key === key);
     if (!p || !confirm(`${p.name} ist nicht mehr auf der Feier?\n\nDu bekommst einen anderen Namen. Melden das mehrere Gäste, verschwindet ${p.name} für alle aus der Liste – bis sie oder er wieder auftaucht.`)) return;
@@ -196,15 +248,15 @@ function renderRecords() {
 }
 $('#record-list').addEventListener('click', (e) => {
   const card = e.target.closest('.record'); if (!card || !e.target.closest('.rec-shoot')) return;
-  delete taskInput.dataset.person; taskInput.dataset.task = card.dataset.id; taskInput.click();
+  delete taskInput.dataset.person; delete taskInput.dataset.challenge; taskInput.dataset.task = card.dataset.id; taskInput.click();
 });
 
 /* ---------- Upload-Dialog für Bingo und Rekorde: Vorschau, Wert, Kommentar ---------- */
-function openShootDialog(file, taskId, person = null) {
+function openShootDialog(file, taskId, person = null, challenge = null) {
   const t = taskId ? state.hand.find((h) => h.id === taskId) : null;
   const r = taskId ? state.records.find((x) => x.id === taskId) : null;
   const d = $('#shoot-dlg');
-  $('#shoot-title').textContent = person ? `Foto mit ${person.name}` : (t ?? r)?.text ?? 'Foto hochladen';
+  $('#shoot-title').textContent = challenge ? `⚡ ${challenge.text}` : person ? `Foto mit ${person.name}` : (t ?? r)?.text ?? 'Foto hochladen';
   const prev = $('#shoot-preview');
   if (prev.src) URL.revokeObjectURL(prev.src);
   prev.src = URL.createObjectURL(file);
@@ -224,9 +276,9 @@ function openShootDialog(file, taskId, person = null) {
     e.preventDefault();
     const raw = $('#shoot-value').value.trim().replace(',', '.');
     if (r && (raw === '' || !Number.isFinite(Number(raw)))) { $('#shoot-error').textContent = 'Bitte gib eine Zahl an.'; return; }
-    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person });
+    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person, challenge: challenge ? { id: challenge.id, text: challenge.text, points: challenge.points } : null });
     d.close();
-    renderHand(); renderPersons(); renderRecords();
+    renderHand(); renderPersons(); renderRecords(); renderChallenge();
   };
 }
 
@@ -234,17 +286,18 @@ const taskInput = document.createElement('input');
 taskInput.type = 'file'; taskInput.accept = 'image/*'; taskInput.hidden = true;
 document.body.append(taskInput);
 taskInput.addEventListener('change', () => {
-  const f = taskInput.files?.[0]; const id = Number(taskInput.dataset.task); const pk = taskInput.dataset.person;
-  taskInput.value = ''; delete taskInput.dataset.person;
+  const f = taskInput.files?.[0]; const id = Number(taskInput.dataset.task); const pk = taskInput.dataset.person; const cid = Number(taskInput.dataset.challenge);
+  taskInput.value = ''; delete taskInput.dataset.person; delete taskInput.dataset.challenge;
   if (!f) return;
   const person = pk ? (state.persons ?? []).find((x) => x.key === pk) : null;
-  if (person) openShootDialog(f, null, person);
+  if (cid && state.challenge?.id === cid) openShootDialog(f, null, null, state.challenge);
+  else if (person) openShootDialog(f, null, person);
   else if (id) openShootDialog(f, id);
 });
 $('#hand').addEventListener('click', async (e) => {
   const card = e.target.closest('.task'); if (!card) return;
   const id = Number(card.dataset.id);
-  if (e.target.closest('.shoot')) { delete taskInput.dataset.person; taskInput.dataset.task = String(id); taskInput.click(); }
+  if (e.target.closest('.shoot')) { delete taskInput.dataset.person; delete taskInput.dataset.challenge; taskInput.dataset.task = String(id); taskInput.click(); }
   if (e.target.closest('.swap')) {
     card.classList.add('busy');
     const r = await api('/api/hand/swap', { method: 'POST', json: { taskId: id } }).catch((er) => toast(er.message));
@@ -287,7 +340,7 @@ function addToQueue(files, taskId = null, extra = {}) {
   if (state.settings.uploadsClosed) { toast('Das Hochladen ist beendet'); return; }
   for (const file of files) {
     if (file.type && !file.type.startsWith('image/') && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name)) continue;
-    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, person: extra.person ?? null, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
+    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, person: extra.person ?? null, challenge: extra.challenge ?? null, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
     queue.push(item);
     batchTotal++;
   }
@@ -323,8 +376,25 @@ async function sha256(blob) {
 function loadImageEl(blob) {
   return new Promise((res, rej) => { const img = new Image(); img.onload = () => res(img); img.onerror = () => rej(new Error('Bild nicht lesbar')); img.src = URL.createObjectURL(blob); });
 }
-/** Verkleinert auf die eingestellte Kantenlänge; kleine JPEGs gehen unverändert raus (der Server entfernt GPS & Co.). */
-async function prepare(file, maxEdge) {
+/** EXIF-Block (APP1) eines JPEG – damit Aufnahmedatum, Kamera und ggf. Ort das Verkleinern überstehen.
+ *  Der Server schreibt daraus nur die erlaubten Felder neu (Datum/Kamera immer, Ort nur im Umkreis der Location). */
+async function jpegExif(file) {
+  try {
+    const b = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+    let i = 2;
+    while (i + 4 < b.length && b[i] === 0xff) {
+      const marker = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+      if (marker === 0xda || marker === 0xd9) break;                                   // Bilddaten beginnen
+      if (marker === 0xe1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) return b.slice(i, i + 2 + len); // „Exif“
+      i += 2 + len;
+    }
+  } catch { /* egal */ }
+  return null;
+}
+/** Verkleinert auf die eingestellte Kantenlänge; kleine JPEGs gehen unverändert raus. Beim Verkleinern wird der
+ *  EXIF-Block des Originals übernommen (das Bild ist dann schon gedreht → X-Oriented). */
+async function prepare(file, maxEdge, keepExif = true) {
   let src, w, h;
   try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); w = src.width; h = src.height; }
   catch { src = await loadImageEl(file); w = src.naturalWidth; h = src.naturalHeight; }
@@ -337,7 +407,8 @@ async function prepare(file, maxEdge) {
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
   c.width = c.height = 0;
   if (!blob) throw new Error('Bild konnte nicht umgewandelt werden');
-  return blob;
+  const exif = keepExif && (file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name ?? '')) ? await jpegExif(file) : null;
+  return exif ? new Blob([blob.slice(0, 2), exif, blob.slice(2)], { type: 'image/jpeg' }) : blob;   // nach SOI einfügen
 }
 
 function send(item) {
@@ -348,7 +419,9 @@ function send(item) {
     x.setRequestHeader('Content-Type', item.blob.type && item.blob.type.startsWith('image/') ? item.blob.type : 'image/jpeg');
     if (item.hash) x.setRequestHeader('X-Hash', item.hash);
     if (item.taken) x.setRequestHeader('X-Taken', String(item.taken));
+    if (item.oriented) x.setRequestHeader('X-Oriented', '1');
     if (item.taskId) x.setRequestHeader('X-Task', String(item.taskId));
+    else if (item.challenge) x.setRequestHeader('X-Challenge', String(item.challenge.id));
     else if (item.person) x.setRequestHeader('X-Person', encodeURIComponent(item.person.name));
     if (item.comment) x.setRequestHeader('X-Comment', encodeURIComponent(item.comment));
     if (item.value !== null && item.value !== undefined) x.setRequestHeader('X-Value', String(item.value));
@@ -366,7 +439,8 @@ async function run(item) {
       item.status = 'prep'; renderQueueItem(item);
       item.hash = await sha256(item.file);
       item.blob = await prepare(item.file, state.settings.maxEdge || 3000);
-      if (isGame(item)) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, person: item.person, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
+      item.oriented = item.blob !== item.file;
+      if (isGame(item)) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, person: item.person, challenge: item.challenge, oriented: item.oriented, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
     }
   } catch (e) { return fail(item, e.message || 'Bild nicht lesbar'); }
   item.status = 'up'; item.progress = 0; renderQueueItem(item);
@@ -396,6 +470,9 @@ function succeed(item, data) {
     if (card && !data?.notice) card.classList.add('done-anim');
     if (t && !data?.notice) toast(`Geschafft! +${t.points} ${t.points === 1 ? 'Punkt' : 'Punkte'} 🎉`);
     setTimeout(loadHand, card ? 550 : 0);
+  } else if (item.challenge) {
+    if (!data?.notice && !data?.pending) toast(`⚡ Dabei! +${item.challenge.points} Bonuspunkte (einmal je Challenge)`);
+    setTimeout(loadHand, 300);
   } else if (item.person) {
     const pts = state.settings.personPoints ?? 1;
     if (!data?.notice && !data?.pending) toast(`Foto mit ${item.person.name}! +${pts} für dich und ${item.person.name} 🎉`);
@@ -408,7 +485,7 @@ function fail(item, msg) {
   idb.del(item.id);
   renderQueueItem(item); updatePill();
   toast(`Upload fehlgeschlagen: ${msg}`, 5000);
-  if (isGame(item)) { renderHand(); renderPersons(); renderRecords(); }
+  if (isGame(item)) { renderHand(); renderPersons(); renderRecords(); renderChallenge(); }
 }
 
 const STATE_TEXT = { wait: 'wartet', prep: 'bereitet vor', up: 'lädt …', retry: 'Netz? neuer Versuch', done: '✓', error: 'Fehler' };
@@ -519,7 +596,7 @@ function openLightbox(i) {
   $('.lb-img').src = `/img/preview/${p.file}.webp`;
   $('.lb-guest').textContent = p.guest;
   $('.lb-time').textContent = timeAgo(p.at);
-  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : '';
+  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : p.challenge ? `⚡ ${p.challenge}` : '';
   $('.lb-comment').textContent = p.comment ?? '';
   $('.lb-edit').hidden = !p.mine;
   $('.lb-edit span').textContent = p.comment ? 'Kommentar' : 'Kommentieren';
@@ -564,14 +641,24 @@ $('.lb-del').addEventListener('click', async () => {
 });
 
 /* ================================================================ Rangliste */
+let rankView = 'people';
 async function loadRanking() {
   try {
     const r = await api('/api/leaderboard');
     $('#ranking').innerHTML = r.leaderboard.length
-      ? r.leaderboard.map((x) => `<li class="${x.id === state.me.id ? 'me' : ''}"><span class="r-name">${esc(x.name)}</span><span class="muted small">${x.tasks} ✓</span><span class="r-pts">${x.points}</span></li>`).join('')
-      : '<p class="empty">Noch hat niemand eine Aufgabe erledigt. Sei die oder der Erste!</p>';
+      ? r.leaderboard.map((x) => `<li class="${x.id === state.me.id ? 'me' : ''}"><span class="r-name"><span class="avatar sm ${x.avatar ? 'has-img' : ''}">${avatarInner(x.name, x.avatar)}</span>${esc(x.name)}</span><span class="muted small">${x.tasks} ✓</span><span class="r-pts">${x.points}</span></li>`).join('')
+      : '<p class="empty">Noch hat niemand Punkte. Sei die oder der Erste!</p>';
+    $('#team-ranking').innerHTML = (r.teams ?? []).map((t) => `<li class="${t.team === state.me.team ? 'me' : ''}"><span class="r-name">${esc(t.team)}</span><span class="muted small">${t.members} ${t.members === 1 ? 'Gast' : 'Gäste'}</span><span class="r-pts">${t.points}</span></li>`).join('')
+      || '<p class="empty">Noch hat niemand einen Tisch gewählt.</p>';
+    $('#ranking').hidden = rankView !== 'people'; $('#team-ranking').hidden = rankView !== 'teams';
   } catch (e) { toast(e.message); }
 }
+$('#rank-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('.seg-btn'); if (!b) return;
+  rankView = b.dataset.r;
+  for (const x of $$('#rank-seg .seg-btn')) x.classList.toggle('active', x === b);
+  $('#ranking').hidden = rankView !== 'people'; $('#team-ranking').hidden = rankView !== 'teams';
+});
 
 /* ================================================================ Live-Updates */
 function connectStream() {
@@ -586,7 +673,9 @@ function connectStream() {
   });
   es.addEventListener('tasks', refreshHandSoon);
   es.addEventListener('persons', refreshHandSoon);
+  es.addEventListener('challenge', async () => { const before = state.challenge?.id; await loadHand(); if (state.challenge && state.challenge.id !== before) toast('⚡ Neue Blitz-Challenge!', 4000); });
   es.addEventListener('leaderboard', () => { if (state.tab === 'ranking') loadRanking(); });
+  es.addEventListener('greeting', () => {});
   es.addEventListener('event', async () => { try { const d = await api('/api/event'); setEvent(d); } catch { /* egal */ } });
 }
 
@@ -605,9 +694,8 @@ $('#rename-btn').addEventListener('click', () => {
   $('#menu').close();
   ask('Wie heißt du?', state.me.name, '', async (name) => {
     const r = await api('/api/me', { method: 'POST', json: { name } });
-    state.me = r.guest; localStorage.setItem('party-name', r.guest.name);
-    for (const el of $$('.me-name')) el.textContent = r.guest.name;
-    for (const el of $$('.me-initial')) el.textContent = initial(r.guest.name);
+    state.me = { ...state.me, ...r.guest }; localStorage.setItem('party-name', r.guest.name);
+    renderMe();
     toast('Name geändert');
   });
 });
@@ -615,6 +703,97 @@ $('#logout-btn').addEventListener('click', async () => {
   if (!confirm('Abmelden? Deine Fotos bleiben erhalten, aber Bingo-Punkte hängen an dieser Anmeldung.')) return;
   await api('/api/logout', { method: 'POST' }).catch(() => {});
   location.href = '/';
+});
+
+/* ---------- Selfie (optional, beim Anmelden oder über das Menü) ---------- */
+function openSelfie() {
+  $('#menu').open && $('#menu').close();
+  $('#selfie-title').textContent = state.me.avatar ? 'Dein Selfie' : 'Magst du ein Selfie machen?';
+  $('#selfie-take').textContent = state.me.avatar ? 'Neues Selfie' : 'Selfie machen';
+  $('#selfie-del').hidden = !state.me.avatar;
+  $('#selfie-later').textContent = state.me.avatar ? 'Fertig' : 'Jetzt nicht';
+  $('#selfie-error').textContent = '';
+  renderMe();
+  $('#selfie-dlg').showModal();
+}
+$('#selfie-btn').addEventListener('click', openSelfie);
+$('#selfie-input').addEventListener('change', async () => {
+  const f = $('#selfie-input').files?.[0]; $('#selfie-input').value = '';
+  if (!f) return;
+  $('#selfie-error').textContent = '';
+  $('#selfie-dlg').classList.add('busy');
+  try {
+    const blob = await prepare(f, 1200, false);
+    const r = await api('/api/me/avatar', { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'image/jpeg' } });
+    state.me.avatar = r.avatar; renderMe();
+    toast('Selfie gespeichert 📸');
+    $('#selfie-dlg').close();
+  } catch (e) { $('#selfie-error').textContent = e.message || 'Das hat nicht geklappt'; }
+  finally { $('#selfie-dlg').classList.remove('busy'); }
+});
+$('#selfie-del').addEventListener('click', async () => {
+  await api('/api/me/avatar', { method: 'DELETE' }).catch(() => {});
+  state.me.avatar = null; renderMe(); $('#selfie-dlg').close(); toast('Selfie entfernt');
+});
+
+/* ---------- Tisch ---------- */
+$('#team-btn').addEventListener('click', () => {
+  $('#menu').close();
+  $('#team-select').innerHTML = '<option value="">– keiner –</option>' + state.settings.tables.map((t) => `<option ${t === state.me.team ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  $('#team-dlg').showModal();
+});
+$('#team-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await api('/api/me', { method: 'POST', json: { team: $('#team-select').value || null } }).catch((er) => toast(er.message));
+  if (!r) return;
+  state.me = { ...state.me, ...r.guest }; renderMe(); $('#team-dlg').close();
+  toast(r.guest.team ? `Tisch: ${r.guest.team}` : 'Kein Tisch gewählt');
+  if (state.tab === 'ranking') loadRanking();
+});
+
+/* ---------- Grüße ---------- */
+let greetFile = null;
+async function openGreeting() {
+  $('#menu').open && $('#menu').close();
+  $('#greet-title').textContent = `Gruß an ${state.settings.greetingsTo}`;
+  $('#greet-error').textContent = '';
+  $('#greet-dlg').showModal();
+  try {
+    const r = await api('/api/greetings');
+    $('#greet-mine').innerHTML = r.greetings.length ? `<p class="list-label">Deine Grüße</p>${r.greetings.map((g) => `<div class="greet-mine">${g.file ? `<img src="/img/thumb/${g.file}.webp" alt="">` : ''}<p>${esc(g.text).replace(/\n/g, '<br>')}${g.approved ? '' : ' <span class="badge">wartet auf Freigabe</span>'}</p></div>`).join('')}` : '';
+  } catch { /* egal */ }
+}
+function setGreetFile(f) {
+  greetFile = f;
+  const img = $('#greet-preview');
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.hidden = !f; img.src = f ? URL.createObjectURL(f) : '';
+  $('#greet-file-del').hidden = !f;
+  $('#greet-file-label').textContent = f ? 'Anderes Foto' : 'Foto dazu (optional)';
+}
+$('#greet-btn').addEventListener('click', openGreeting);
+$('#greet-menu').addEventListener('click', openGreeting);
+$('#greet-file').addEventListener('change', () => { setGreetFile($('#greet-file').files?.[0] ?? null); $('#greet-file').value = ''; });
+$('#greet-file-del').addEventListener('click', () => setGreetFile(null));
+$('#greet-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#greet-send'); btn.disabled = true; $('#greet-error').textContent = '';
+  try {
+    let photoId = null;
+    if (greetFile) {
+      const blob = await prepare(greetFile, state.settings.maxEdge || 3000);
+      const item = { blob, oriented: blob !== greetFile, hash: await sha256(greetFile), taken: greetFile.lastModified || null, progress: 0 };
+      const up = await send(item);
+      if (!(up.status === 200 || up.status === 201)) throw new Error(up.data?.error ?? 'Foto-Upload fehlgeschlagen');
+      photoId = up.data.id;
+      if (up.data.photo && !up.data.duplicate) addToGallery(up.data.photo, true);
+    }
+    const r = await api('/api/greetings', { method: 'POST', json: { text: $('#greet-text').value, photoId } });
+    $('#greet-text').value = ''; setGreetFile(null);
+    $('#greet-dlg').close();
+    toast(r.approved ? 'Danke für deinen Gruß 💌' : 'Danke! Dein Gruß erscheint nach der Freigabe.');
+  } catch (er) { $('#greet-error').textContent = er.message; }
+  finally { btn.disabled = false; }
 });
 
 function ask(title, value, placeholder, onOk) {

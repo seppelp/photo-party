@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
+import { readPhotoMeta, exifToWrite, type Venue } from './exif.ts';
 import { db, now, eventDir, type EventRow, type Guest } from './db.ts';
 
 sharp.cache(false);
@@ -47,19 +48,25 @@ export const queueStats = () => ({ running, waiting: waiting.length, slots: SLOT
 
 export const fileFor = (eventId: number, size: Size, file: string) => path.join(eventDir(eventId), size, `${file}.${SIZES[size]}`);
 
-/** Schreibt full/preview/thumb. Metadaten (inkl. GPS) fallen dabei weg, weil sharp sie ohne withMetadata() nicht übernimmt. */
-export async function renderImage(buf: Buffer, eventId: number, maxEdge: number, prio = 0): Promise<{ file: string; width: number; height: number; bytes: number }> {
+/** Schreibt full/preview/thumb. In die Originaldatei (full) kommen nur ausgewählte Metadaten zurück: Aufnahmedatum
+ *  und Kamera immer, der Aufnahmeort nur im Umkreis von venue (siehe exif.ts). Vorschau und Thumbnail haben keine.
+ *  oriented = der Browser hat das Bild schon gedreht (EXIF-Orientierung nicht noch einmal anwenden). */
+export async function renderImage(buf: Buffer, eventId: number, maxEdge: number, prio = 0, opts: { oriented?: boolean; venue?: Venue | null } = {}): Promise<{ file: string; width: number; height: number; bytes: number; gpsKept: boolean }> {
   return slot(eventId, prio, async () => {
     const file = crypto.randomBytes(12).toString('hex');
-    const base = sharp(buf, { failOn: 'none', limitInputPixels: 120_000_000 }).rotate();
+    const input = sharp(buf, { failOn: 'none', limitInputPixels: 120_000_000 });
+    const meta = readPhotoMeta((await input.metadata().catch(() => null))?.exif);
+    const keep = exifToWrite(meta, opts.venue ?? null);
+    const base = opts.oriented ? input : input.rotate();
     const dir = eventDir(eventId);
     for (const s of Object.keys(SIZES)) fs.mkdirSync(path.join(dir, s), { recursive: true });
-    const full = await base.clone().resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 88, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true });
+    let fullImg = base.clone().resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true });
+    if (keep) fullImg = fullImg.withExif(keep.exif as any);
+    const full = await fullImg.jpeg({ quality: 88, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true });
     fs.writeFileSync(fileFor(eventId, 'full', file), full.data);
     await sharp(full.data).resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(fileFor(eventId, 'preview', file));
     await sharp(full.data).resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 72 }).toFile(fileFor(eventId, 'thumb', file));
-    return { file, width: full.info.width, height: full.info.height, bytes: full.data.length };
+    return { file, width: full.info.width, height: full.info.height, bytes: full.data.length, gpsKept: !!keep?.gpsKept };
   });
 }
 
@@ -67,7 +74,7 @@ export function removeFiles(eventId: number, file: string): void {
   for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
 }
 
-export interface PhotoInput { guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null }
+export interface PhotoInput { guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; oriented?: boolean }
 
 /** Kommentar eines Gastes: Steuerzeichen raus, Leerraum zusammenfassen, max. 280 Zeichen; leer = null. */
 export const COMMENT_MAX = 280;
@@ -76,19 +83,23 @@ export function cleanComment(c: unknown): string | null {
   const s = c.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, COMMENT_MAX);
   return s || null;
 }
+/** Umkreis um die Location, in dem der Aufnahmeort erhalten bleibt. */
+export const VENUE_RADIUS_M = 1000;
 export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Promise<{ id: number; duplicate: boolean }> {
   if (inp.hash) {
     const dup = db.prepare('SELECT id FROM photos WHERE event_id = ? AND hash = ?').get(ev.id, inp.hash) as any;
     if (dup) return { id: dup.id, duplicate: true };
   }
   // Vorrang: Bingo-Fotos (der Gast wartet auf seine neue Karte) und die Fotobox
-  const r = await renderImage(buf, ev.id, ev.settings.maxEdge, inp.taskId || inp.person || inp.source === 'box' ? 1 : 0);
+  const s = ev.settings;
+  const venue = s.keepGps && s.venueLat !== null && s.venueLon !== null ? { lat: s.venueLat, lon: s.venueLon, radius: VENUE_RADIUS_M } : null;
+  const r = await renderImage(buf, ev.id, s.maxEdge, inp.taskId || inp.person || inp.challengeId || inp.source === 'box' ? 1 : 0, { oriented: inp.oriented, venue });
   const approved = inp.source === 'guest' && ev.settings.premoderate ? 0 : 1;
   try {
-    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin, comment, value, person, person_key, person_guest_id, pair_key)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin, comment, value, person, person_key, person_guest_id, pair_key, challenge_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       ev.id, inp.guest?.id ?? null, inp.source, inp.taskId, r.file, r.width, r.height, r.bytes, inp.takenAt, now(), approved, inp.hash, inp.origin ?? null,
-      inp.comment ?? null, inp.value ?? null, inp.person?.name ?? null, inp.person?.key ?? null, inp.person?.guestId ?? null, inp.person?.pairKey ?? null);
+      inp.comment ?? null, inp.value ?? null, inp.person?.name ?? null, inp.person?.key ?? null, inp.person?.guestId ?? null, inp.person?.pairKey ?? null, inp.challengeId ?? null);
     return { id: Number(res.lastInsertRowid), duplicate: false };
   } catch (e: any) {
     removeFiles(ev.id, r.file);
@@ -100,8 +111,8 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
 }
 
 const SELECT = `SELECT p.id, p.file, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
-  p.comment, p.value, p.task_id, p.person, g.name AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
-  FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id`;
+  p.comment, p.value, p.task_id, p.person, ch.text AS challenge, g.name AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
+  FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN challenges ch ON ch.id = p.challenge_id`;
 
 export function photoById(eventId: number, id: number): any {
   return db.prepare(`${SELECT} WHERE p.event_id = ? AND p.id = ?`).get(eventId, id);
@@ -135,16 +146,16 @@ export function guestPhotos(ev: EventRow, g: Guest, opts: { before?: number; lim
 
 /** Filter nach Herkunft: Bingo = Gäste-Foto mit Aufgabe, Geteilt = Gäste-Foto ohne Aufgabe, Fotobox. */
 function kindWhere(kind: string): string[] {
-  if (kind === 'bingo') return ["p.source = 'guest'", '(p.task_id IS NOT NULL OR p.person IS NOT NULL)'];
-  if (kind === 'shared') return ["p.source = 'guest'", 'p.task_id IS NULL', 'p.person IS NULL'];
+  if (kind === 'bingo') return ["p.source = 'guest'", '(p.task_id IS NOT NULL OR p.person IS NOT NULL OR p.challenge_id IS NOT NULL)'];
+  if (kind === 'shared') return ["p.source = 'guest'", 'p.task_id IS NULL', 'p.person IS NULL', 'p.challenge_id IS NULL'];
   if (kind === 'box') return ["p.source = 'box'"];
   return [];
 }
 export function kindCounts(ev: EventRow, g: Guest) {
   const own = ev.settings.visibility === 'own';
   return db.prepare(`SELECT
-      SUM(CASE WHEN source = 'guest' AND (task_id IS NOT NULL OR person IS NOT NULL) THEN 1 ELSE 0 END) AS bingo,
-      SUM(CASE WHEN source = 'guest' AND task_id IS NULL AND person IS NULL THEN 1 ELSE 0 END) AS shared,
+      SUM(CASE WHEN source = 'guest' AND (task_id IS NOT NULL OR person IS NOT NULL OR challenge_id IS NOT NULL) THEN 1 ELSE 0 END) AS bingo,
+      SUM(CASE WHEN source = 'guest' AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL THEN 1 ELSE 0 END) AS shared,
       SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box,
       SUM(CASE WHEN guest_id = ? THEN 1 ELSE 0 END) AS mine
     FROM photos WHERE event_id = ? AND hidden = 0 AND (approved = 1 OR guest_id = ?)
@@ -189,4 +200,20 @@ export function eventStats(eventId: number) {
     SUM(CASE WHEN approved = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS pending,
     SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box
     FROM photos WHERE event_id = ?`).get(eventId);
+}
+
+/* ---------- Selfies (Profilbild der Gäste) ----------
+   Quadratisch 320 px, WebP, ohne Metadaten; liegt unter events/<id>/avatar/ und gehört nicht zur Galerie. */
+export const avatarFile = (eventId: number, file: string) => path.join(eventDir(eventId), 'avatar', `${file}.webp`);
+export async function saveAvatar(eventId: number, buf: Buffer): Promise<string> {
+  const file = crypto.randomBytes(12).toString('hex');
+  fs.mkdirSync(path.join(eventDir(eventId), 'avatar'), { recursive: true });
+  await sharp(buf, { failOn: 'none', limitInputPixels: 120_000_000 }).rotate()
+    .resize({ width: 320, height: 320, fit: 'cover', position: 'attention' }).webp({ quality: 80 }).toFile(avatarFile(eventId, file));
+  return file;
+}
+export function setGuestAvatar(eventId: number, guestId: number, file: string | null): void {
+  const old = (db.prepare('SELECT avatar FROM guests WHERE id = ? AND event_id = ?').get(guestId, eventId) as any)?.avatar;
+  db.prepare('UPDATE guests SET avatar = ? WHERE id = ? AND event_id = ?').run(file, guestId, eventId);
+  if (old && old !== file) fs.rmSync(avatarFile(eventId, old), { force: true });
 }

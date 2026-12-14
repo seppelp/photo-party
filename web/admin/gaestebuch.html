@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Gästebuch</title>
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/gaestebuch.css">
+</head>
+<body>
+  <div class="toolbar no-print">
+    <b>Gästebuch – Druckvorschau</b>
+    <label><input type="checkbox" id="photos-on" checked> Fotos zeigen</label>
+    <label><input type="checkbox" id="hidden-on"> auch ausgeblendete</label>
+    <button class="btn primary" id="print">🖨 Drucken / als PDF sichern</button>
+    <span class="muted small">Tipp: im Druckdialog „Hintergrundgrafiken“ einschalten; „Als PDF sichern“ ergibt das Gästebuch als Datei.</span>
+  </div>
+  <main id="book"></main>
+  <script src="/gaestebuch.js" type="module"></script>
+</body>
+</html>
