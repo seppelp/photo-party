@@ -1,0 +1,52 @@
+test/commercial.test.ts
+  s_6f40dab031c5e4::t_c4eb92f43d5f8b 100-107,109-111,114-118,121,128,130-131,135,138,140,143,145,152,155-156,158,161-163,167,173,176-178,181-186,189-192,195,198,204,207,210,212,214,222-223,226-227
+test/locations.test.ts
+  s_6f40dab031c5e4::t_c4eb92f43d5f8b 120-121
+test/shop.e2e.ts
+  s_6f40dab031c5e4::t_c58dc69151211e 95,106,108,113,117,122,124
+web/shop/index.html
+  s_6f40dab031c5e4::t_6c864ea5d38944 188-197
+  s_6f40dab031c5e4::t_f721a1f15dc23a 236-237
+src/tenants.ts
+  s_6f40dab031c5e4::t_b5711a210c467e 39-42,74,76,78
+src/shop.ts
+  s_6f40dab031c5e4::t_ed46bd0e33f64f 92
+  s_6f40dab031c5e4::t_c12cb35623486b 293,300,313
+web/shop/fmt.js
+  s_6f40dab031c5e4::t_c7b847fb1a0c76 7-13,15-19
+web/shop/shop.js
+  s_6f40dab031c5e4::t_ed46bd0e33f64f 36-37,63
+  s_6f40dab031c5e4::t_6c864ea5d38944 4,30-35,38-39,43-44,46-62,64-73
+src/orders.ts
+  s_6f40dab031c5e4::t_b5711a210c467e 5,38,53-54,57,76-78,94,100,105-113
+web/shop/konto.js
+  s_6f40dab031c5e4::t_f721a1f15dc23a 152
+  s_6f40dab031c5e4::t_ed46bd0e33f64f 251,255,275,277-278,280-285,287-293,295-296,298,306
+docs/support/wissen.md
+  s_6f40dab031c5e4::t_f721a1f15dc23a 14-18,21-23,34
+src/platform.ts
+  s_6f40dab031c5e4::t_b5711a210c467e 4,12,14-15,23-24,28-29,31-32,34-35,39-40,59,62-63,93-125,129-130,132-135,137-138,140-144
+web/shop/shop.css
+  s_6f40dab031c5e4::t_6c864ea5d38944 316-344
+  s_6f40dab031c5e4::t_ed46bd0e33f64f 252-265
+web/admin/admin.js
+  s_6f40dab031c5e4::t_86e504a2d5a85a 1080-1083,1109,1119,1125
+docs/KOMMERZIELL.md
+  s_6f40dab031c5e4::t_6ae190e07c6560 23-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96559802b6de4d4b5ac1050a2ce81b3ee7fdac54",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
