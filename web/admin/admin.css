@@ -316,3 +316,7 @@ dialog.qr3d-dlg { width: min(520px, calc(100vw - 32px)); }
 .greet.is-hidden { opacity: .5; }
 .greet.is-pending { box-shadow: inset 3px 0 0 var(--warning, #c78a1b); }
 @media (max-width: 640px) { .greet, .greet:not(:has(img)) { grid-template-columns: 1fr; } .greet img { width: 100%; height: 160px; } .greet-actions { justify-content: start; } }
+
+/* Gäste aufräumen */
+.guest-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+.guest-tools .help-line { margin: 0; flex: 1 1 320px; }

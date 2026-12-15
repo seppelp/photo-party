@@ -5,6 +5,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import sharp from 'sharp';
+import { findGuestByName, addGuestToken, deleteGuest, resetGuests, mergeDuplicates, duplicateGroups, sameNameCandidates } from './guests.ts';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -203,6 +204,16 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       if (b.password.trim().toLowerCase() !== ev.password.toLowerCase()) { failed(key, 8); return err(req, res, 401, 'Das Passwort stimmt nicht'); }
       if (!name) return err(req, res, 400, 'Bitte gib deinen Namen ein (max. 40 Zeichen)');
       succeeded(key);
+      // Gleicher Name schon angemeldet? Erst nachfragen – so entstehen keine doppelten Gäste (Punkte bleiben zusammen)
+      const cands = findGuestByName(ev.id, name) ? sameNameCandidates(ev.id, name, ev.settings.visibility === 'all') : [];
+      // Bestätigt „Das bin ich“: die gewählte Person (Gast-ID) – nur ein Gast dieser Feier mit genau diesem Namen
+      const same = cands.find((c) => c.id === Number(b.same)) ?? (b.same === true && cands.length === 1 ? cands[0] : null);
+      if (cands.length && !same) return json(req, res, 409, { error: `Den Namen „${cands[0].name}“ gibt es schon.`, existing: cands[0].name, candidates: cands });
+      if (same) {
+        const tok = addGuestToken(same.id);
+        const sg = guestByToken(ev.id, tok)!;
+        return json(req, res, 200, { guest: { id: sg.id, name: sg.name, team: sg.team ?? null }, resumed: true }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, tok, 180 * 24 * 3600) });
+      }
       const { guest, token } = createGuest(ev.id, name, ev.settings.teamsOn ? cleanTeam(ev, b.team) : null);
       broadcast(ev.id, 'persons');   // neuer Name für die „Foto mit …“-Aufgaben der anderen
       return json(req, res, 200, { guest: { id: guest.id, name: guest.name, team: guest.team ?? null } }, { 'Set-Cookie': cookie(req, GUEST_COOKIE, token, 180 * 24 * 3600) });
@@ -261,6 +272,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       if (b?.name !== undefined) {
         const n = cleanName(b.name);
         if (!n) return err(req, res, 400, 'Name: 1–40 Zeichen');
+        if (findGuestByName(ev.id, n, g.id)) return err(req, res, 409, `„${n}“ ist schon angemeldet – bitte z. B. mit Anfangsbuchstaben des Nachnamens (${n} M.).`);
         renameGuest(g.id, n); name = n;
       }
       if (b?.team !== undefined && ev.settings.teamsOn) {
@@ -723,7 +735,19 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
   if (sub === '/guests' && method === 'GET') {
     const gs = goneState(ev);
     const guests = (listGuests(ev.id) as any[]).map((x) => { const k = nameKey(x.name); return { ...x, goneReports: gs.counts.get(k) ?? 0, gone: gs.gone.has(k) }; });
-    return json(req, res, 200, { guests, goneThreshold: ev.settings.goneReports, leaderboard: leaderboard(ev, 100) });
+    return json(req, res, 200, { guests, goneThreshold: ev.settings.goneReports, leaderboard: leaderboard(ev, 100), duplicates: duplicateGroups(ev.id) });
+  }
+  if (sub === '/guests/merge' && method === 'POST') {
+    const r = mergeDuplicates(ev.id);
+    broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'persons');
+    return json(req, res, 200, r);
+  }
+  if (sub === '/guests/reset' && method === 'POST') {
+    const b = await readJson(req).catch(() => null);
+    if (b?.confirm !== ev.slug) return err(req, res, 400, 'Zur Bestätigung die Adresse der Feier eintippen');
+    const r = resetGuests(ev.id, b.photos === true);
+    broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'persons'); broadcast(ev.id, 'photo');
+    return json(req, res, 200, r);
   }
   let gm = /^\/guests\/(\d+)\/gone$/.exec(sub);
   if (gm && method === 'DELETE') {
@@ -734,6 +758,11 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
     return json(req, res, 200, { ok: true });
   }
   pm = /^\/guests\/(\d+)$/.exec(sub);
+  if (pm && method === 'DELETE') {
+    if (!deleteGuest(ev.id, Number(pm[1]))) return err(req, res, 404, 'Gast nicht gefunden');
+    broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'persons');
+    return json(req, res, 200, { ok: true });
+  }
   if (pm && method === 'PATCH') {
     const b = await readJson(req).catch(() => ({}));
     setGuestBlocked(ev.id, Number(pm[1]), !!b.blocked);
@@ -742,7 +771,7 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
   }
   if (sub === '/zip' && method === 'GET') {
     const includeHidden = url.searchParams.get('hidden') === '1';
-    const rows = db.prepare(`SELECT p.id, p.file, p.source, p.created_at, p.taken_at, g.name AS guest FROM photos p
+    const rows = db.prepare(`SELECT p.id, p.file, p.source, p.created_at, p.taken_at, COALESCE(g.name, p.guest_name) AS guest FROM photos p
       LEFT JOIN guests g ON g.id = p.guest_id WHERE p.event_id = ? ${includeHidden ? '' : 'AND p.hidden = 0'} ORDER BY COALESCE(p.taken_at, p.created_at), p.id`).all(ev.id) as any[];
     const safe = (s: string) => s.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Gast';
     const entries = rows.map((p) => {

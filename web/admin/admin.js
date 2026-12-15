@@ -510,13 +510,37 @@ async function renderGuests() {
   const ev = S.current;
   const r = await api(`/api/admin/events/${ev.id}/guests`);
   const pts = new Map(r.leaderboard.map((x) => [x.id, x]));
-  $('#tab').innerHTML = `<p class="help-line" style="margin-bottom:12px">${r.guests.length} Anmeldungen · Gesperrte Gäste können nichts mehr hochladen und fallen aus der Rangliste.</p>
-    <div class="table-wrap"><table><thead><tr><th>Name</th>${ev.settings.teamsOn ? '<th>Tisch</th>' : ''}<th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>„Nicht mehr da“</th><th>Gesperrt</th></tr></thead><tbody>
+  const dup = r.duplicates ?? [];
+  $('#tab').innerHTML = `<div class="guest-tools">
+      <p class="help-line">${r.guests.length} Anmeldungen · Wer sich mit einem vorhandenen Namen anmeldet, wird gefragt, ob er das ist, und macht dann als derselbe Gast weiter.</p>
+      <div class="row gap">${dup.length ? `<button class="btn primary small" id="g-merge">${icon('users')}Doppelte zusammenführen (${dup.map((d) => `${esc(d.name)} ${d.ids.length}×`).join(', ')})</button>` : ''}
+        <button class="btn danger small" id="g-reset">${icon('trash')}Alle Gäste zurücksetzen</button></div>
+    </div>
+    <div class="table-wrap"><table><thead><tr><th>Name</th>${ev.settings.teamsOn ? '<th>Tisch</th>' : ''}<th class="num">Fotos</th><th class="num">Punkte</th><th>Zuletzt aktiv</th><th>Angemeldet</th><th>„Nicht mehr da“</th><th>Gesperrt</th><th></th></tr></thead><tbody>
     ${r.guests.map((g) => `<tr data-id="${g.id}" class="${g.blocked ? 'hidden-row' : ''}"><td><span class="guest-cell"><span class="avatar sm">${esc(initial(g.name))}</span><b>${esc(g.name)}</b></span></td>${ev.settings.teamsOn ? `<td>${esc(g.team ?? '–')}</td>` : ''}<td class="num">${g.photos}</td><td class="num">${pts.get(g.id)?.points ?? 0}</td>
       <td>${timeAgo(g.last_seen)}</td><td>${timeAgo(g.created_at)}</td>
       <td>${g.goneReports ? `<span class="badge ${g.gone ? 'warn' : ''}">${g.goneReports}/${r.goneThreshold}${g.gone ? ' · ausgeblendet' : ''}</span> <button class="btn ghost small gone-reset" type="button">Zurücksetzen</button>` : '<span class="muted">–</span>'}</td>
-      <td><input type="checkbox" class="blk switch" ${g.blocked ? 'checked' : ''} aria-label="Gesperrt"></td></tr>`).join('')}</tbody></table></div>`;
+      <td><input type="checkbox" class="blk switch" ${g.blocked ? 'checked' : ''} aria-label="Gesperrt"></td>
+      <td><button class="icon-btn g-del" type="button" title="Gast löschen" aria-label="Gast löschen">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#g-merge')?.addEventListener('click', async () => {
+    if (!confirm(`Gleiche Namen zu je einem Gast zusammenführen?\n\n${dup.map((d) => `• ${d.name}: ${d.ids.length} Einträge`).join('\n')}\n\nFotos, Punkte und Grüße landen beim Eintrag mit den meisten Fotos. Alle Geräte bleiben angemeldet.`)) return;
+    try { const x = await api(`/api/admin/events/${ev.id}/guests/merge`, { method: 'POST' }); toast(`${x.merged} doppelte Einträge zusammengeführt ✓`); renderGuests(); } catch (er) { toast(er.message); }
+  });
+  $('#g-reset').addEventListener('click', async () => {
+    const c = prompt(`Alle ${r.guests.length} Gäste löschen (z. B. Testanmeldungen vor der Feier)? Alle werden abgemeldet; Design, Einstellungen, Aufgaben und Passwort bleiben.\n\nZur Bestätigung die Adresse eintippen: ${ev.slug}`);
+    if (c === null) return;
+    if (c.trim() !== ev.slug) { toast('Adresse stimmt nicht – nichts gelöscht'); return; }
+    const photos = confirm('Auch alle Fotos, Grüße und Blitz-Challenges löschen?\n\nOK = ja, alles leeren (z. B. Testfotos)\nAbbrechen = Fotos behalten (mit Namen)');
+    try { const x = await api(`/api/admin/events/${ev.id}/guests/reset`, { method: 'POST', json: { confirm: c.trim(), photos } }); toast(`${x.guests} Gäste${photos ? ` und ${x.photos} Fotos` : ''} gelöscht ✓`); renderGuests(); } catch (er) { toast(er.message); }
+  });
   $('tbody', $('#tab')).addEventListener('click', async (e) => {
+    const del = e.target.closest('.g-del');
+    if (del) {
+      const tr = del.closest('tr'), name = tr.querySelector('b').textContent;
+      if (!confirm(`Gast „${name}“ löschen?\n\nSeine Fotos und Grüße bleiben mit dem Namen erhalten, seine Punkte verfallen. Auf seinem Handy wird er abgemeldet.`)) return;
+      try { await api(`/api/admin/events/${ev.id}/guests/${tr.dataset.id}`, { method: 'DELETE' }); toast('Gelöscht'); renderGuests(); } catch (er) { toast(er.message); }
+      return;
+    }
     if (!e.target.closest('.gone-reset')) return;
     const tr = e.target.closest('tr');
     await api(`/api/admin/events/${ev.id}/guests/${tr.dataset.id}/gone`, { method: 'DELETE' }).catch((er) => toast(er.message));

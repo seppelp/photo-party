@@ -306,3 +306,19 @@ dialog.busy { pointer-events: none; opacity: .7; }
 .install-steps { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4) var(--sp-3) 2.2em; background: var(--surface-2); border-radius: var(--r-lg); display: grid; gap: 10px; font-size: var(--fs-15); }
 .install-steps .i { width: 18px; height: 18px; vertical-align: -3px; }
 .install-actions { display: grid; gap: var(--sp-2); }
+
+/* Gleicher Name bei der Anmeldung */
+.same-name { margin-top: var(--sp-3); padding: var(--sp-4); border-radius: var(--r-lg); background: var(--accent-soft); }
+.same-name p { margin: 0 0 var(--sp-3); }
+.same-name .row .btn { flex: 1; }
+
+.same-title { font-weight: 650; font-size: var(--fs-17); margin: 0 0 4px !important; }
+.same-cands { display: grid; gap: var(--sp-3); margin: var(--sp-3) 0; }
+.same-cand { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-3); display: grid; gap: var(--sp-3); }
+.same-who { display: flex; align-items: center; gap: var(--sp-3); }
+.same-who img.avatar { object-fit: cover; }
+.same-who b { display: block; }
+.same-who small { color: var(--text-muted); font-size: var(--fs-13); }
+.same-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.same-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+.same-other { margin: var(--sp-2) 0 var(--sp-2) !important; font-size: var(--fs-14); }

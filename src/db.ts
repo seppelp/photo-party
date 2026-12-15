@@ -151,6 +151,11 @@ CREATE TABLE IF NOT EXISTS person_hand (
 if (!colsOf('guests').includes('team')) db.exec('ALTER TABLE guests ADD COLUMN team TEXT');
 if (!colsOf('guests').includes('avatar')) db.exec('ALTER TABLE guests ADD COLUMN avatar TEXT');
 if (!colsOf('photos').includes('challenge_id')) db.exec('ALTER TABLE photos ADD COLUMN challenge_id INTEGER');
+// Ein Gast auf mehreren Geräten (gleicher Name bestätigt, zusammengeführt): weitere Anmelde-Tokens je Gast
+db.exec(`CREATE TABLE IF NOT EXISTS guest_tokens (
+  token_hash TEXT PRIMARY KEY, guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE, created_at TEXT NOT NULL);`);
+// Name bleibt an Fotos und Grüßen stehen, wenn der Gast gelöscht wird
+if (!colsOf('photos').includes('guest_name')) db.exec('ALTER TABLE photos ADD COLUMN guest_name TEXT');
 // Diashow-Zugang ohne Namen: geheimer Link je Feier (nur lesen)
 if (!colsOf('events').includes('show_token')) {
   db.exec('ALTER TABLE events ADD COLUMN show_token TEXT');
@@ -358,7 +363,9 @@ export const setGuestTeam = (id: number, team: string | null) => db.prepare('UPD
 const seen = new Map<number, number>();
 export function guestByToken(eventId: number, token: string | undefined): Guest | null {
   if (!token) return null;
-  const g = db.prepare('SELECT id, event_id, name, blocked, team, avatar FROM guests WHERE token_hash = ? AND event_id = ?').get(sha256(token), eventId) as unknown as Guest | undefined;
+  const h = sha256(token);
+  const g = (db.prepare('SELECT id, event_id, name, blocked, team, avatar FROM guests WHERE token_hash = ? AND event_id = ?').get(h, eventId)
+    ?? db.prepare('SELECT g.id, g.event_id, g.name, g.blocked, g.team, g.avatar FROM guest_tokens t JOIN guests g ON g.id = t.guest_id WHERE t.token_hash = ? AND g.event_id = ?').get(h, eventId)) as unknown as Guest | undefined;
   if (!g || g.blocked) return null;
   const t = Date.now();
   if ((seen.get(g.id) ?? 0) < t - 60000) { seen.set(g.id, t); db.prepare('UPDATE guests SET last_seen = ? WHERE id = ?').run(now(), g.id); }
@@ -488,3 +495,6 @@ export function startDbSnapshots(): void {
   setTimeout(run, 30_000).unref();
   setInterval(run, minutes * 60_000).unref();
 }
+
+// Name bleibt an Grüßen stehen, wenn der Gast gelöscht wird (Tabelle greetings existiert hier sicher)
+if (!colsOf('greetings').includes('guest_name')) db.exec('ALTER TABLE greetings ADD COLUMN guest_name TEXT');

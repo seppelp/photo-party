@@ -111,7 +111,7 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
 }
 
 const SELECT = `SELECT p.id, p.file, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
-  p.comment, p.value, p.task_id, p.person, ch.text AS challenge, g.name AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
+  p.comment, p.value, p.task_id, p.person, ch.text AS challenge, COALESCE(g.name, p.guest_name) AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
   FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN challenges ch ON ch.id = p.challenge_id`;
 
 export function photoById(eventId: number, id: number): any {

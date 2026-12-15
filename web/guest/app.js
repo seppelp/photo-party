@@ -58,20 +58,50 @@ function showLogin() {
   $('#login-team').innerHTML = '<option value="">– später wählen –</option>' + tables.map((t) => `<option>${esc(t)}</option>`).join('');
   (k ? $('#login-name') : $('#login-pw')).focus();
 }
+let loginSame = false;
+$('#login-name').addEventListener('input', () => { loginSame = false; $('#login-same').hidden = true; });
+$('#same-cands').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-same]'); if (!b) return;
+  loginSame = Number(b.dataset.same); $('#login-same').hidden = true; $('#login-form').requestSubmit();
+});
+$('#same-no').addEventListener('click', () => {
+  $('#login-same').hidden = true;
+  const n = $('#login-name'); n.value = `${n.value.trim()} `; n.focus(); n.setSelectionRange(n.value.length, n.value.length);
+});
+/** Den Namen gibt es schon: Selfie und Fotos der Person(en) zeigen, „Das bin ich“ oder Namen ergänzen. */
+function showSameName(data) {
+  const name = data.existing;
+  $('#same-q').textContent = `Den Namen „${name}“ gibt es schon.`;
+  $('#same-ex').textContent = `„${name} M.“ oder „${name} (Trauzeuge)“`;
+  const many = (data.candidates ?? []).length > 1;
+  $('#same-cands').innerHTML = (data.candidates ?? []).map((c) => `
+    <div class="same-cand">
+      <div class="same-who">${c.avatar ? `<img class="avatar lg" src="${c.avatar}" alt="">` : `<span class="avatar lg">${esc(c.name.slice(0, 1).toUpperCase())}</span>`}
+        <div><b>${esc(c.name)}</b><small>${c.photos ? `${c.photos} ${c.photos === 1 ? 'Foto' : 'Fotos'}` : 'noch keine Fotos'} · zuletzt ${esc(timeAgo(c.lastSeen))}</small></div></div>
+      ${c.thumbs.length ? `<div class="same-thumbs">${c.thumbs.map((t) => `<img src="${t}" alt="">`).join('')}</div>` : ''}
+      <button type="button" class="btn primary block" data-same="${c.id}">${many ? 'Das bin ich' : 'Ja, das bin ich'}</button>
+    </div>`).join('');
+  $('#login-same').hidden = false;
+  $('#login-same').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const btn = e.submitter ?? $('#login-form button'); btn.disabled = true;
+  const btn = $('#login-form button[type=submit]'); btn.disabled = true;
   $('#login-error').textContent = '';
   try {
-    const r = await api('/api/login', { method: 'POST', json: { password: $('#login-pw').value, name: $('#login-name').value, team: $('#login-team').value || null } });
+    const r = await api('/api/login', { method: 'POST', json: { password: $('#login-pw').value, name: $('#login-name').value, team: $('#login-team').value || null, same: loginSame } });
     state.me = r.guest;
     state.justLoggedIn = true;
     localStorage.setItem('party-name', r.guest.name);
     if (params.get('next') === 'diashow') { location.href = '/diashow'; return; }
     $('#login').hidden = true;
     startApp();
-  } catch (err) { $('#login-error').textContent = err.message; }
-  finally { btn.disabled = false; }
+  } catch (err) {
+    // Name gibt es schon: fragen, ob man das selbst ist (anderes Gerät) – sonst anderen Namen wählen
+    if (err.status === 409 && err.data?.existing) showSameName(err.data);
+    else $('#login-error').textContent = err.message;
+  }
+  finally { btn.disabled = false; loginSame = false; }
 });
 
 /* ================================================================ App */

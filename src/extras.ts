@@ -77,7 +77,7 @@ export function addGreeting(ev: EventRow, g: Guest, b: any): { id: number; appro
   return { id: Number(r.lastInsertRowid), approved: !!approved };
 }
 
-const GSELECT = `SELECT gr.id, gr.text, gr.created_at, gr.approved, gr.hidden, gr.guest_id, g.name AS guest, p.file AS file, p.width, p.height
+const GSELECT = `SELECT gr.id, gr.text, gr.created_at, gr.approved, gr.hidden, gr.guest_id, COALESCE(g.name, gr.guest_name) AS guest, p.file AS file, p.width, p.height
   FROM greetings gr LEFT JOIN guests g ON g.id = gr.guest_id LEFT JOIN photos p ON p.id = gr.photo_id AND p.hidden = 0`;
 export const ownGreetings = (ev: EventRow, g: Guest) => db.prepare(`${GSELECT} WHERE gr.event_id = ? AND gr.guest_id = ? ORDER BY gr.id DESC`).all(ev.id, g.id);
 export const publicGreetings = (ev: EventRow) => db.prepare(`${GSELECT} WHERE gr.event_id = ? AND gr.hidden = 0 AND gr.approved = 1 ORDER BY gr.id`).all(ev.id);
