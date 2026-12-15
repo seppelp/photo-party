@@ -1,6 +1,6 @@
 # 🎉 Photo Party
 
-**Selbst gehostetes Foto-Teilen für Hochzeiten, Geburtstage und Feiern** – Gäste teilen ihre Fotos auf einer passwortgeschützten Seite pro Feier, spielen **Foto-Bingo** mit Aufgaben, und alles erscheint live in einer **Diashow** auf der Leinwand. Keine App, keine Gäste-Konten, dein eigener Server.
+**Selbst gehostetes Foto-Teilen für Hochzeiten, Geburtstage und Feiern** – Gäste teilen ihre Fotos auf einer passwortgeschützten Seite pro Feier, spielen **Foto-Aufgaben** mit Aufgaben, und alles erscheint live in einer **Diashow** auf der Leinwand. Keine App, keine Gäste-Konten, dein eigener Server.
 
 🇬🇧 [English version](README.md) · ☕ [Projekt per PayPal unterstützen](https://paypal.me/sprinz)
 
@@ -8,22 +8,22 @@
 
 **Für Gäste**
 - Pro Feier eine leicht eintippbare Subdomain (`lisa-tim.party.example.com`) mit Passwort; der QR-Code auf den Tischkarten enthält es schon – scannen, Namen eingeben, fertig
-- **Foto-Bingo:** Jeder Gast sieht 3–5 Aufgaben (einstellbar). Mit einem Foto erledigen, Punkte sammeln, sofort kommt eine neue. Einzelne Aufgaben tauschen oder alle neu mischen. Aufgaben mit *nur einmal* verschwinden für alle, sobald jemand sie erledigt hat; spätere Fotos dazu werden noch angenommen, Punkte gibt es aber nur für das erste. Gäste können eigene Aufgaben anlegen. **Rekord-Aufgaben** (ältester Gast, längste Ehe, weiteste Anreise …): Gäste geben einen Wert an, der beste Wert hält den Rekord und die Punkte – überbieten ist jederzeit erlaubt. Rangliste mit Siegerpodest. **„Foto mit …“:** ein eigener Bereich zeigt jedem Gast eine einstellbare Anzahl Namen anderer angemeldeter Gäste – nicht tauschbar, selten Fotografierte zuerst. Jedes Paar zählt einmal und bringt beiden Punkte; wer zusammen ein Foto hat, bekommt sich gegenseitig nicht mehr vorgeschlagen. Melden mehrere Gäste jemanden als „nicht mehr da“, verschwindet die Person aus allen Listen – bis sie wieder aktiv ist. Je Feier einstellbar, ob Gäste auf dem Bingo oder auf „Fotos teilen“ starten.
+- **Foto-Aufgaben:** Jeder Gast sieht 3–5 Aufgaben (einstellbar). Mit einem Foto erledigen, Punkte sammeln, sofort kommt eine neue. Einzelne Aufgaben tauschen oder alle neu mischen. Aufgaben mit *nur einmal* verschwinden für alle, sobald jemand sie erledigt hat; spätere Fotos dazu werden noch angenommen, Punkte gibt es aber nur für das erste. Gäste können eigene Aufgaben anlegen. **Rekord-Aufgaben** (ältester Gast, längste Ehe, weiteste Anreise …): Gäste geben einen Wert an, der beste Wert hält den Rekord und die Punkte – überbieten ist jederzeit erlaubt. Rangliste mit Siegerpodest. **„Foto mit …“:** ein eigener Bereich zeigt jedem Gast eine einstellbare Anzahl Namen anderer angemeldeter Gäste – nicht tauschbar, selten Fotografierte zuerst. Jedes Paar zählt einmal und bringt beiden Punkte; wer zusammen ein Foto hat, bekommt sich gegenseitig nicht mehr vorgeschlagen. Melden mehrere Gäste jemanden als „nicht mehr da“, verschwindet die Person aus allen Listen – bis sie wieder aktiv ist. Je Feier einstellbar, ob Gäste bei den Aufgaben oder bei „Fotos teilen“ starten.
 - **Blitz-Challenges:** Du startest in der Verwaltung live eine Aufgabe für alle („Alle mit Sonnenbrille!“, Dauer und Bonuspunkte einstellbar). Sie erscheint sofort als Banner mit Countdown bei allen Gästen und groß in der Diashow; jeder Gast bekommt den Bonus einmal.
 - **Tisch-Teams:** Gäste wählen beim Anmelden (oder später im Menü) ihren Tisch; neben der Einzelwertung gibt es eine Tisch-Rangliste – auch in der Diashow.
 - **Grüße an die Gastgeber:** Gäste schreiben einen Gruß, gern mit Foto. Grüße laufen live in der Diashow zwischen den Fotos und werden in der Verwaltung zum druckbaren Gästebuch (bzw. PDF).
 - **Selfies:** Beim Anmelden oder später übers Profil kann jeder freiwillig ein Selfie machen – es erscheint als Avatar, z. B. auf den „Foto mit …“-Karten und in der Rangliste.
-- **Alles schaltbar:** Foto-Bingo, Rekord-Jagd, „Foto mit …“, Blitz-Challenges, Rangliste, Tisch-Teams und Grüße lassen sich je Feier einzeln ein- und ausschalten.
+- **Alles schaltbar:** Foto-Aufgaben, Rekord-Jagd, „Foto mit …“, Blitz-Challenges, Rangliste, Tisch-Teams und Grüße lassen sich je Feier einzeln ein- und ausschalten.
 - **QR-Code für den 3D-Druck:** 3MF mit Platte und Code (plus Beschriftung) als zwei Teile. Standard: *bündig* – der Code liegt plan in den ersten 2 Schichten, die Unterseite ist die Schauseite (für Mehrfarbsysteme wie AMS). Alternativ *erhaben* mit genau einem Farbwechsel für jeden Drucker. Die Verwaltung zeigt Vorschau und Maße.
-- **Massen-Upload:** Hunderte Fotos auf einmal auswählen. Warteschlange mit Fortschritt, 2 parallel, automatische Wiederholung bei Funkloch, Duplikaterkennung (SHA-256), Bildschirm bleibt an. Bingo-Fotos werden im Browser zwischengespeichert (IndexedDB) und überleben ein Neuladen.
+- **Massen-Upload:** Hunderte Fotos auf einmal auswählen. Warteschlange mit Fortschritt, 2 parallel, automatische Wiederholung bei Funkloch, Duplikaterkennung (SHA-256), Bildschirm bleibt an. Aufgaben-Fotos werden im Browser zwischengespeichert (IndexedDB) und überleben ein Neuladen.
 - Fotos werden im Browser verkleinert (Standard 3000 px, ca. 1–2 MB). Der Server entfernt **alle Metadaten inkl. GPS** und erzeugt Vorschaugrößen.
 - Optionaler **Kommentar** je Foto (nachträglich änderbar)
-- Galerie mit Filtern **Alle · Bingo · Geteilt · Fotobox · Meine**, Großansicht mit Wischen, Download, eigene Fotos löschen, Live-Aktualisierung
+- Galerie mit Filtern **Alle · Aufgaben · Geteilt · Fotobox · Meine**, Großansicht mit Wischen, Download, eigene Fotos löschen, Live-Aktualisierung
 - **Live-Diashow** für Beamer/TV mit QR-Code, Passwort und Top 5 der Rangliste; neue Fotos kommen zuerst. Läuft ohne Namen: über einen geheimen Diashow-Link aus der Verwaltung oder nur mit dem Feier-Passwort – und darf dann nur anzeigen.
 
 **Für dich (Verwaltung)**
 - Beliebig viele Feiern gleichzeitig, jede mit eigenen Texten, Farben, Schrift, Titelbild und Passwort
-- Einstellungen je Feier: wer sieht was (alle Fotos / nur eigene), Freigabe vor Veröffentlichung, Download erlaubt, Upload-Ende, Anzahl Bingo-Aufgaben, Diashow-Tempo
+- Einstellungen je Feier: wer sieht was (alle Fotos / nur eigene), Freigabe vor Veröffentlichung, Download erlaubt, Upload-Ende, Anzahl Aufgaben, Diashow-Tempo
 - **Aufgaben-Bibliothek** mit Pools (Hochzeit, Party, Geburtstag, Firmenfeier – über 70 Aufgaben dabei), die beim Anlegen in die Feier kopiert werden
 - Moderation (freigeben, ausblenden, löschen), Gäste sperren, ZIP aller Fotos (streamend, ZIP64)
 - **Tischkarten zum Drucken** (4× A6 auf A4) und Aushang (A4) mit QR-Code
@@ -37,7 +37,7 @@
 Node.js 24 (TypeScript, direkt ausgeführt – kein Build-Schritt), eingebautes `node:sqlite`, [sharp](https://sharp.pixelplumbing.com/) für Bilder, [qrcode](https://github.com/soldair/node-qrcode). Im Browser schlichtes HTML/CSS/JS ohne Framework. Ein Container, eine SQLite-Datei plus Bildordner.
 
 ```
-src/        Server (Routing, Datenbank, Bingo, Bilder, Fotobox-Abgleich, ZIP)
+src/        Server (Routing, Datenbank, Aufgaben, Bilder, Fotobox-Abgleich, ZIP)
 web/guest/  Gäste-Seiten und Diashow
 web/admin/  Verwaltung und Druckkarten
 deploy/     Docker Compose und Caddy-Beispiel

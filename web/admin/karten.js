@@ -20,7 +20,7 @@ function card() {
     <div class="qr">${qr}</div>
     <p class="url">${esc(host)}</p>
     ${pwOn ? `<p class="pw">Passwort: <b>${esc(ev.password)}</b></p>` : ''}
-    <p class="steps">📷 Code scannen · Namen eingeben<br>${ev.settings.bingoOn || ev.settings.recordsOn || ev.settings.personsOn ? '🎯 Foto-Bingo spielen · ' : ''}🖼️ Bilder teilen${ev.settings.greetingsOn ? ' · 💌 Gruß schreiben' : ''}</p>
+    <p class="steps">📷 Code scannen · Namen eingeben<br>${ev.settings.bingoOn || ev.settings.recordsOn || ev.settings.personsOn ? '🎯 Foto-Aufgaben lösen · ' : ''}🖼️ Bilder teilen${ev.settings.greetingsOn ? ' · 💌 Gruß schreiben' : ''}</p>
   </div>`;
 }
 function render() {

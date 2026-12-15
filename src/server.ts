@@ -4,6 +4,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import sharp from 'sharp';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -161,6 +162,23 @@ const photoView = (p: any, g: Guest | null) => ({
 const fmtValue = (v: number, unit: string) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
 const adminPhotoView = (p: any) => ({ ...photoView(p, null), hidden: !!p.hidden, approved: !!p.approved, guest_id: p.guest_id, created_at: p.created_at });
 
+/* ---------- App-Symbol je Feier (Farben der Feier, vollflächig – iOS und Android runden selbst ab) ---------- */
+const iconCache = new Map<string, Buffer>();
+async function appIcon(ev: EventRow, size: number): Promise<Buffer> {
+  const key = `${ev.id}:${size}:${ev.theme.primary}:${ev.theme.accent}`;
+  const hit = iconCache.get(key); if (hit) return hit;
+  const hex = (c: unknown, d: string) => (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c) ? c : d);
+  const svg = fs.readFileSync(path.join(WEB, 'shared', 'icon.svg'), 'utf8')
+    .replace('rx="14"', 'rx="0"').replaceAll('#7a5c4f', hex(ev.theme.primary, '#7a5c4f')).replaceAll('#c9a27e', hex(ev.theme.accent, '#c9a27e'));
+  // Rand für „maskable“: Motiv auf 80 % verkleinern
+  const inner = await sharp(Buffer.from(svg), { density: 300 }).resize(Math.round(size * 0.8), Math.round(size * 0.8)).png().toBuffer();
+  const png = await sharp({ create: { width: size, height: size, channels: 4, background: hex(ev.theme.primary, '#7a5c4f') } })
+    .composite([{ input: inner, gravity: 'center' }]).png().toBuffer();
+  if (iconCache.size > 300) iconCache.clear();
+  iconCache.set(key, png);
+  return png;
+}
+
 /* ================================================================ Gäste */
 async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url: URL): Promise<void> {
   const method = req.method ?? 'GET';
@@ -281,7 +299,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     }
     if (pathname === '/api/tasks' && method === 'POST') {
       const b = await readJson(req).catch(() => null);
-      if (!ev.settings.bingoOn) return err(req, res, 403, 'Foto-Bingo ist bei dieser Feier ausgeschaltet');
+      if (!ev.settings.bingoOn) return err(req, res, 403, 'Foto-Aufgaben sind bei dieser Feier ausgeschaltet');
       const r = guestTask(ev, g, b?.text);
       if (typeof r === 'string') return err(req, res, 400, r);
       broadcast(ev.id, 'tasks');
@@ -342,10 +360,31 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     return serveFile(req, res, fileFor(ev.id, size, p.file), extra);
   }
   if (pathname === '/manifest.webmanifest') {
-    return respond(req, res, 200, { 'Content-Type': MIME['.webmanifest'], 'Cache-Control': 'no-cache' }, JSON.stringify({
-      name: ev.title, short_name: ev.title.slice(0, 24), start_url: '/', display: 'standalone', background_color: ev.theme.bg, theme_color: ev.theme.primary,
-      icons: [{ src: '/shared/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+    // „Zum Home-Bildschirm“: Auf dem iPhone hat die gespeicherte App eigenen Speicher (ohne das Login aus Safari).
+    // Deshalb startet sie über einen Wiederanmelde-Link als derselbe Gast – Punkte und Fotos bleiben beim Namen.
+    const tok = g ? parseCookies(req.headers.cookie)[GUEST_COOKIE] : null;
+    return respond(req, res, 200, { 'Content-Type': MIME['.webmanifest'], 'Cache-Control': 'private, no-store' }, JSON.stringify({
+      id: '/', name: ev.title, short_name: ev.title.slice(0, 24), lang: 'de', scope: '/', start_url: tok ? `/?resume=${encodeURIComponent(tok)}` : '/',
+      display: 'standalone', background_color: ev.theme.bg, theme_color: ev.theme.primary,
+      icons: [
+        { src: '/app-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: '/shared/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+      ],
     }));
+  }
+  const ai = /^\/app-icon-(180|192|512)\.png$/.exec(pathname);
+  if (ai) {
+    const png = await appIcon(ev, Number(ai[1]));
+    return respond(req, res, 200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }, png);
+  }
+  // Start aus der gespeicherten App: Wiederanmelden als derselbe Gast, dann ohne Token weiter
+  if (pathname === '/' && url.searchParams.has('resume')) {
+    const t = url.searchParams.get('resume') ?? '';
+    const back = guestByToken(ev.id, t);
+    return respond(req, res, 302, { Location: '/', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+      ...(back ? { 'Set-Cookie': cookie(req, GUEST_COOKIE, t, 180 * 24 * 3600) } : {}) }, '');
   }
   if (pathname.startsWith('/shared/')) return serveStatic(req, res, path.join(WEB, 'shared'), pathname.slice(8));
   if (pathname === '/diashow' || pathname === '/diashow/') {

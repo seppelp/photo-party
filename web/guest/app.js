@@ -1,4 +1,4 @@
-// Gäste-Seite: Anmeldung, Foto-Bingo, Upload-Warteschlange, Galerie, Rangliste.
+// Gäste-Seite: Anmeldung, Foto-Aufgaben, Upload-Warteschlange, Galerie, Rangliste.
 import { $, $$, api, applyTheme, esc, timeAgo, toast, wireDialogs, icon } from '/shared/common.js';
 
 const initial = (n) => [...String(n ?? '').trim()][0] ?? '🙂';
@@ -83,7 +83,7 @@ function startApp() {
   $('.bottomnav [data-tab="bingo"]').hidden = !games;
   $('#bingo-hand').hidden = !S.bingoOn;
   $('#newtask-btn').hidden = !S.guestTasks;
-  $('#tab-bingo .intro h2').textContent = S.bingoOn ? 'Foto-Bingo' : 'Spiele';
+  $('#tab-bingo .intro h2').textContent = S.bingoOn ? 'Foto-Aufgaben' : 'Spiele';
   $('#tab-bingo .intro p:not(.stats)').textContent = S.bingoOn ? 'Löse Aufgaben mit einem Foto und sammle Punkte.' : 'Mach mit und sammle Punkte.';
   $('#greet-btn').hidden = $('#greet-menu').hidden = !S.greetingsOn;
   $('.greet-cta-title').textContent = `Gruß an ${S.greetingsTo}`;
@@ -91,6 +91,7 @@ function startApp() {
   $('#rank-seg').hidden = !S.teamsOn;
   renderMe();
   if (state.justLoggedIn && !state.me.avatar) setTimeout(openSelfie, 400);
+  setupInstall();
   $('#closed-note').hidden = !state.settings.uploadsClosed;
   $('#gps-note').hidden = !state.settings.keepGps;
   $('#dropzone').hidden = !!state.settings.uploadsClosed;
@@ -700,7 +701,7 @@ $('#rename-btn').addEventListener('click', () => {
   });
 });
 $('#logout-btn').addEventListener('click', async () => {
-  if (!confirm('Abmelden? Deine Fotos bleiben erhalten, aber Bingo-Punkte hängen an dieser Anmeldung.')) return;
+  if (!confirm('Abmelden? Deine Fotos bleiben erhalten, aber deine Punkte hängen an dieser Anmeldung.')) return;
   await api('/api/logout', { method: 'POST' }).catch(() => {});
   location.href = '/';
 });
@@ -809,3 +810,66 @@ function ask(title, value, placeholder, onOk) {
 }
 
 init();
+
+
+/* ================================================================ Als App auf den Home-Bildschirm
+ * Android/Chrome: echtes Installieren über „beforeinstallprompt“. iPhone/iPad: Apple erlaubt das nur von Hand –
+ * dort zeigen wir die drei Schritte. Angeboten wird einmal je Gerät; wer „Jetzt nicht“ wählt, findet es im Profil. */
+let installEvt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; refreshInstallRow(); });
+addEventListener('appinstalled', () => { installEvt = null; localStorage.setItem('pp-installed', '1'); refreshInstallRow(); toast('Gespeichert – du findest die Feier jetzt auf deinem Home-Bildschirm 🎉', 5000); });
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function installPlatform() {
+  const dbg = localStorage.getItem('pp-install-debug'); if (dbg) return dbg;
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios) return /FBAN|FBAV|Instagram|Line\//.test(ua) ? 'ios-inapp' : 'ios';
+  if (installEvt) return 'prompt';
+  if (/Android/.test(ua)) return /SamsungBrowser/.test(ua) ? 'samsung' : 'android';
+  return 'desktop';
+}
+function refreshInstallRow() {
+  $('#install-btn').hidden = isStandalone() || localStorage.getItem('pp-installed') === '1' || !state.me;
+}
+function openInstall() {
+  const p = installPlatform();
+  const share = `<svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-share"/></svg>`;
+  const steps = {
+    ios: `<ol class="install-steps"><li>Tippe auf ${share} <b>Teilen</b> (unten in Safari, in anderen Browsern oben)</li><li>Wähle <b>„Zum Home-Bildschirm“</b> – evtl. etwas nach unten scrollen</li><li>Tippe oben rechts auf <b>„Hinzufügen“</b></li></ol>`,
+    'ios-inapp': `<ol class="install-steps"><li>Öffne die Seite zuerst in <b>Safari</b> (Menü ••• → „In Safari öffnen“)</li><li>Dort auf ${share} <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b></li></ol>`,
+    android: `<ol class="install-steps"><li>Tippe oben rechts auf das Menü <b>⋮</b></li><li>Wähle <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b></li></ol>`,
+    samsung: `<ol class="install-steps"><li>Tippe unten auf das Menü <b>≡</b></li><li>Wähle <b>„Seite hinzufügen zu“</b> → <b>„Startbildschirm“</b></li></ol>`,
+    desktop: `<p class="small muted">Am Handy geht das am einfachsten. Im Browser am Computer: im Menü „Installieren“ oder ein Lesezeichen setzen.</p>`,
+    prompt: '',
+  };
+  $('#install-body').innerHTML = steps[p] ?? steps.android;
+  $('#install-go').hidden = p !== 'prompt';
+  $('#install-dlg').showModal();
+}
+$('#install-go').addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  const r = await installEvt.userChoice.catch(() => null);
+  installEvt = null; $('#install-dlg').close();
+  if (r?.outcome === 'accepted') localStorage.setItem('pp-installed', '1');
+  refreshInstallRow();
+});
+$('#install-btn').addEventListener('click', () => { $('#menu').close(); openInstall(); });
+/** Einmaliges Angebot nach der Anmeldung – nie gleichzeitig mit einem anderen Dialog (z. B. dem Selfie). */
+function setupInstall() {
+  const title = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if (title && state.event?.title) title.content = state.event.title.slice(0, 24);
+  // Manifest nach der Anmeldung neu laden, damit die gespeicherte App angemeldet startet
+  const man = document.querySelector('link[rel="manifest"]');
+  if (man && state.me) man.href = `/manifest.webmanifest?g=${state.me.id}`;
+  refreshInstallRow();
+  if (isStandalone() || localStorage.getItem('pp-install-offered') || localStorage.getItem('pp-installed') === '1') return;
+  let tries = 0;
+  const offer = () => {
+    if (isStandalone() || localStorage.getItem('pp-install-offered')) return;
+    if (document.querySelector('dialog[open]') || document.hidden) { if (tries++ < 40) setTimeout(offer, 4000); return; }
+    localStorage.setItem('pp-install-offered', '1');
+    openInstall();
+  };
+  setTimeout(offer, state.justLoggedIn ? 12000 : 4000);
+}

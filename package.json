@@ -15,7 +15,7 @@
     "start": "node src/server.ts",
     "dev": "DATA_DIR=./data BASE_DOMAIN=party.localhost PORT=8097 node --watch src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts test/*.e2e.ts"
   },
   "dependencies": {
     "exif-reader": "2.0.3",

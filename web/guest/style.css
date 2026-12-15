@@ -297,3 +297,12 @@ dialog.busy { pointer-events: none; opacity: .7; }
 .greet-mine { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--border); font-size: var(--fs-14); }
 .greet-mine img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; flex: none; }
 .greet-mine p { margin: 0; }
+
+/* ================================================================ Als App speichern */
+.install-head { display: flex; gap: var(--sp-4); align-items: flex-start; margin-bottom: var(--sp-4); }
+.install-head h3 { margin: 0 0 4px; font-size: var(--fs-20); }
+.install-head p { margin: 0; }
+.install-icon { width: 64px; height: 64px; border-radius: 15px; flex: none; box-shadow: var(--shadow-1); }
+.install-steps { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4) var(--sp-3) 2.2em; background: var(--surface-2); border-radius: var(--r-lg); display: grid; gap: 10px; font-size: var(--fs-15); }
+.install-steps .i { width: 18px; height: 18px; vertical-align: -3px; }
+.install-actions { display: grid; gap: var(--sp-2); }

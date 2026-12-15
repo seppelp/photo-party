@@ -29,7 +29,7 @@ const KINDS = [['normal', 'Normal'], ['once', 'Nur einmal'], ['max', 'Rekord ↑
 const kindOf = (t) => (t.record === 'max' || t.record === 'min' ? t.record : t.once ? 'once' : 'normal');
 const kindSelect = (cls, sel = 'normal') => `<select class="${cls}" name="kind" title="Art der Aufgabe">${KINDS.map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 const unitInput = (cls, val = '', hidden = true) => `<input class="${cls}" name="unit" type="text" maxlength="20" placeholder="Einheit, z. B. Jahre" value="${esc(val)}" ${hidden ? 'hidden' : ''}>`;
-/** Auswahl der Punkte, die eine erledigte Bingo-Aufgabe in der Rangliste bringt. */
+/** Auswahl der Punkte, die eine erledigte Aufgabe in der Rangliste bringt. */
 const ptsOptions = (sel = 1, list = [1, 2, 3, 4, 5, 10]) => list.map((p) => `<option value="${p}" ${p === sel ? 'selected' : ''}>${p} ${p === 1 ? 'Punkt' : 'Punkte'}</option>`).join('');
 
 /* ================================================================ Start */
@@ -302,15 +302,15 @@ function renderSettings() {
       </fieldset>
       <fieldset><legend>Fotos &amp; Galerie</legend>
         <label>Startseite für Gäste<select name="startTab">
-          <option value="bingo" ${s.startTab !== 'share' ? 'selected' : ''}>Foto-Bingo – Aufgaben lösen und Punkte sammeln</option>
-          <option value="share" ${s.startTab === 'share' ? 'selected' : ''}>Fotos teilen – einfach hochladen, Bingo als Extra</option></select>
+          <option value="bingo" ${s.startTab !== 'share' ? 'selected' : ''}>Foto-Aufgaben – Aufgaben lösen und Punkte sammeln</option>
+          <option value="share" ${s.startTab === 'share' ? 'selected' : ''}>Fotos teilen – einfach hochladen, Aufgaben als Extra</option></select>
           <small class="muted">Was Gäste nach dem Anmelden zuerst sehen; der Bereich steht dann auch vorne in der Navigation.</small></label>
         <label>Wer sieht welche Bilder?<select name="visibility">
           <option value="all" ${s.visibility === 'all' ? 'selected' : ''}>Alle Gäste sehen alle Bilder</option>
           <option value="own" ${s.visibility === 'own' ? 'selected' : ''}>Gäste sehen nur ihre eigenen (Diashow zeigt trotzdem alle)</option></select></label>
         ${chk('premoderate', 'Erst nach Freigabe sichtbar', 'Neue Gäste-Fotos erscheinen erst, wenn du sie unter „Fotos“ freigibst.')}
         ${chk('guestDownload', 'Gäste dürfen Bilder herunterladen', 'In voller Größe aus der Großansicht.')}
-        ${chk('boxVisible', 'Fotobox-Bilder in der Galerie zeigen', 'Gäste können außerdem nach Bingo, Geteilt und Fotobox filtern.')}
+        ${chk('boxVisible', 'Fotobox-Bilder in der Galerie zeigen', 'Gäste können außerdem nach Aufgaben, Geteilt und Fotobox filtern.')}
         <p class="small muted" style="margin:4px 0 8px">Aufnahmedatum und Kamera bleiben in den Originalen immer erhalten; alle anderen Metadaten werden entfernt.</p>
         ${chk('keepGps', 'Aufnahmeort behalten (nur auf der Feier)', 'GPS bleibt nur bei Fotos, die im Umkreis von 1 km um die Location entstanden sind – Fotos von zu Hause, aus dem Urlaub usw. verlieren ihn weiterhin. Gäste sehen einen Hinweis.')}
         <label>Ort der Feier (Koordinaten)<input name="venue" value="${s.venueLat !== null && s.venueLat !== undefined ? `${s.venueLat}, ${s.venueLon}` : ''}" placeholder="50.5812, 8.6721" inputmode="decimal">
@@ -323,8 +323,8 @@ function renderSettings() {
         </div>
       </fieldset>
       <fieldset><legend>Funktionen</legend>
-        <p class="small muted" style="margin:0 0 8px">Was Gäste bei dieser Feier sehen. Ist kein Spiel an, verschwindet der Bingo-Bereich ganz und Gäste landen direkt beim Teilen.</p>
-        ${chk('bingoOn', 'Foto-Bingo', 'Aufgabenkarten mit Punkten (Aufgaben unter „Aufgaben“).')}
+        <p class="small muted" style="margin:0 0 8px">Was Gäste bei dieser Feier sehen. Ist kein Spiel an, verschwindet der Aufgaben-Bereich ganz und Gäste landen direkt beim Teilen.</p>
+        ${chk('bingoOn', 'Foto-Aufgaben', 'Aufgabenkarten mit Punkten (Aufgaben pflegen unter „Aufgaben“).')}
         ${chk('recordsOn', 'Rekord-Jagd', 'Ältester Gast, weiteste Anreise … – der beste Wert holt die Punkte.')}
         ${chk('personsOn', '„Foto mit …“', 'Namen anderer Gäste, je Paar einmal Punkte für beide.')}
         ${chk('challengesOn', 'Blitz-Challenges', 'Du startest live eine Aufgabe für alle, mit Countdown und Bonuspunkten (unter „Aufgaben“).')}
@@ -335,7 +335,7 @@ function renderSettings() {
         ${chk('greetingsOn', 'Grüße', 'Gäste schreiben einen Gruß (gern mit Foto) – läuft in der Diashow und wird zum Gästebuch.')}
         <label>Grüße an …<input name="greetingsTo" maxlength="60" value="${esc(s.greetingsTo ?? 'das Brautpaar')}" placeholder="das Brautpaar"><small class="muted">z. B. „das Brautpaar“, „Oma Erna“, „das Geburtstagskind“.</small></label>
       </fieldset>
-      <fieldset><legend>Foto-Bingo</legend>
+      <fieldset><legend>Foto-Aufgaben</legend>
         ${chk('guestTasks', 'Gäste dürfen eigene Aufgaben anlegen', 'Landen sofort im Pool; du kannst sie unter „Aufgaben“ ausblenden.')}
         <div class="form-grid">
           <label>Sichtbare Aufgaben je Gast<input type="number" name="handSize" min="1" max="6" value="${s.handSize}"></label>
@@ -461,7 +461,7 @@ async function renderTasks() {
 /* ---------- Fotos / Moderation ---------- */
 function renderPhotos() {
   $('#tab').innerHTML = `
-    <div class="segmented photo-filter">${[['all', 'Alle'], ['bingo', 'Bingo'], ['shared', 'Geteilt'], ['box', 'Fotobox'], ['pending', 'Warten auf Freigabe'], ['hidden', 'Ausgeblendet']].map(([k, l]) => `<button data-f="${k}" class="${S.photoFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div>
+    <div class="segmented photo-filter">${[['all', 'Alle'], ['bingo', 'Aufgaben'], ['shared', 'Geteilt'], ['box', 'Fotobox'], ['pending', 'Warten auf Freigabe'], ['hidden', 'Ausgeblendet']].map(([k, l]) => `<button data-f="${k}" class="${S.photoFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div>
     <div class="mod-grid" id="mod"></div>
     <p class="center"><button class="btn" id="more" hidden>Mehr laden</button></p>`;
   for (const b of $$('.photo-filter button', $('#tab'))) b.addEventListener('click', () => { S.photoFilter = b.dataset.f; renderPhotos(); });

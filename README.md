@@ -1,6 +1,6 @@
 # 🎉 Photo Party
 
-**Self-hosted photo sharing for weddings, birthdays and parties** – guests share their photos on a password-protected page per party, play **photo bingo** with tasks, and everything appears live in a **slideshow** on the big screen. No app, no guest accounts, your own server.
+**Self-hosted photo sharing for weddings, birthdays and parties** – guests share their photos on a password-protected page per party, play **photo tasks** with tasks, and everything appears live in a **slideshow** on the big screen. No app, no guest accounts, your own server.
 
 🇩🇪 [Deutsche Version](README.de.md) · ☕ [Support the project via PayPal](https://paypal.me/sprinz)
 
@@ -10,22 +10,22 @@
 
 **For guests**
 - One easy-to-type subdomain per party (`lisa-tim.party.example.com`) with a password; the QR code on the table cards already contains it – scan, enter your name, done
-- **Photo bingo:** each guest sees 3–5 tasks (configurable). Complete one with a photo to earn points and get a new one right away. Swap single tasks or reshuffle all of them. Tasks marked *only once* disappear for everybody as soon as someone completes them; later photos for them are still accepted, but only the first one scores. Guests can add their own tasks. **Record tasks** (oldest guest, longest marriage, furthest journey …): guests enter a value, the best value holds the record and the points – beating it is always allowed. Leaderboard with podium. **“Photo with …”:** a separate section shows each guest a configurable number of names of other logged-in guests – no swapping, rarely photographed people first. Each pair counts once and earns both of them points; once two guests have a photo together, neither is suggested to the other again. If several guests report someone as “gone”, that person drops out of all lists – until they are active again. Per party you choose whether guests land on bingo or on “share photos”.
+- **Photo tasks:** each guest sees 3–5 tasks (configurable). Complete one with a photo to earn points and get a new one right away. Swap single tasks or reshuffle all of them. Tasks marked *only once* disappear for everybody as soon as someone completes them; later photos for them are still accepted, but only the first one scores. Guests can add their own tasks. **Record tasks** (oldest guest, longest marriage, furthest journey …): guests enter a value, the best value holds the record and the points – beating it is always allowed. Leaderboard with podium. **“Photo with …”:** a separate section shows each guest a configurable number of names of other logged-in guests – no swapping, rarely photographed people first. Each pair counts once and earns both of them points; once two guests have a photo together, neither is suggested to the other again. If several guests report someone as “gone”, that person drops out of all lists – until they are active again. Per party you choose whether guests land on the tasks or on “share photos”.
 - **Flash challenges:** start a task for everyone live from the admin (“Everyone in sunglasses!”, duration and bonus points configurable). It shows up instantly as a banner with countdown for all guests and big in the slideshow; each guest earns the bonus once.
 - **Table teams:** guests pick their table when joining (or later in the menu); besides the individual ranking there is a table ranking – also in the slideshow.
 - **Greetings to the hosts:** guests write a greeting, optionally with a photo. Greetings appear live in the slideshow between photos and turn into a printable guest book (or PDF) in the admin.
 - **Selfies:** when joining or later via the profile, everyone can optionally take a selfie – it becomes their avatar, e.g. on the “Photo with …” cards and in the leaderboard.
-- **Everything optional:** photo bingo, records, “Photo with …”, flash challenges, leaderboard, table teams and greetings can be switched on and off per party.
+- **Everything optional:** photo tasks, records, “Photo with …”, flash challenges, leaderboard, table teams and greetings can be switched on and off per party.
 - **3D-printable QR code:** 3MF with a plate and the code (plus label) as two parts. Default: *flush* – the code sits level in the first 2 layers and the bottom is the display side (for multi-colour systems such as AMS). Alternatively *raised* with exactly one colour change for any printer. The admin shows a preview and dimensions.
-- **Bulk upload:** select hundreds of photos at once. Upload queue with progress, 2 in parallel, automatic retry when the network drops, duplicate detection (SHA-256), screen stays on. Bingo photos are cached in the browser (IndexedDB) and survive a reload.
+- **Bulk upload:** select hundreds of photos at once. Upload queue with progress, 2 in parallel, automatic retry when the network drops, duplicate detection (SHA-256), screen stays on. Task photos are cached in the browser (IndexedDB) and survive a reload.
 - Photos are resized in the browser (default 3000 px, ~1–2 MB). The server strips **all metadata incl. GPS** and creates preview sizes.
 - Optional **comment** per photo (editable later)
-- Gallery with filters **All · Bingo · Shared · Photo booth · Mine**, full-screen view with swipe, download, delete your own photos, live updates
+- Gallery with filters **All · Tasks · Shared · Photo booth · Mine**, full-screen view with swipe, download, delete your own photos, live updates
 - **Live slideshow** for projector/TV with QR code, password and top 5 leaderboard; new photos are shown first. Works without a guest name: via a secret slideshow link from the admin or just the party password – and can then only display.
 
 **For you (admin)**
 - Any number of parties at the same time, each with its own texts, colors, font, cover image and password
-- Settings per party: who sees what (all photos / only own), approval before publishing, downloads allowed, upload deadline, number of bingo tasks, slideshow speed
+- Settings per party: who sees what (all photos / only own), approval before publishing, downloads allowed, upload deadline, number of tasks, slideshow speed
 - **Task library** with pools (wedding, party, birthday, company party – 70+ tasks included), copied into a party when you create it
 - Moderation (approve, hide, delete), block guests, ZIP download of all photos (streamed, ZIP64)
 - **Printable table cards** (4× A6 on A4) and a poster (A4) with QR code
@@ -39,7 +39,7 @@
 Node.js 24 (TypeScript, run directly – no build step), built-in `node:sqlite`, [sharp](https://sharp.pixelplumbing.com/) for images, [qrcode](https://github.com/soldair/node-qrcode). Plain HTML/CSS/JS in the browser, no framework. One container, one SQLite file plus image folders.
 
 ```
-src/        server (routing, database, bingo, images, photo booth sync, ZIP)
+src/        server (routing, database, tasks, images, photo booth sync, ZIP)
 web/guest/  guest pages and slideshow
 web/admin/  admin pages and printable cards
 deploy/     Docker Compose and Caddy example
