@@ -1,0 +1,35 @@
+src/server.ts
+  s_6f40dab031c5e4::t_f785e2729c8662 26
+web/shop/index.html
+  s_6f40dab031c5e4::t_f785e2729c8662 252
+test/commercial.test.ts
+  s_6f40dab031c5e4::t_f785e2729c8662 257,261
+docs/support/wissen.md
+  s_6f40dab031c5e4::t_f785e2729c8662 24-25
+web/admin/admin.js
+  s_6f40dab031c5e4::t_f785e2729c8662 944
+test/shop.e2e.ts
+  s_6f40dab031c5e4::t_f785e2729c8662 118-119
+src/legal.ts
+  s_6f40dab031c5e4::t_f785e2729c8662 132
+docs/KOMMERZIELL.md
+  s_6f40dab031c5e4::t_f785e2729c8662 26
+src/guard.ts
+  s_6f40dab031c5e4::t_f785e2729c8662 1-2,4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9605b165ad748468034be59a9355ce63968db07c",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
