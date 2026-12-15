@@ -1,0 +1,49 @@
+web/booking/booking.js
+  s_6f40dab031c5e4::t_9753b9acac6db2 38
+src/booking.ts
+  s_6f40dab031c5e4::t_806168a3374ce9 193-194
+src/tenants.ts
+  s_6f40dab031c5e4::t_ee2231d949bfda 36-49,53-55,72,74,76,113,198-199
+src/server.ts
+  s_6f40dab031c5e4::t_806168a3374ce9 398-400
+src/shop.ts
+  s_6f40dab031c5e4::t_6b2d259a613522 306-315
+web/shop/fmt.js
+  s_6f40dab031c5e4::t_9753b9acac6db2 8-11
+web/shop/konto.js
+  s_6f40dab031c5e4::t_9753b9acac6db2 5,146,157-158
+web/shop/index.html
+  s_6f40dab031c5e4::t_e38fed631049bd 230
+src/platform.ts
+  s_6f40dab031c5e4::t_806168a3374ce9 9
+  s_6f40dab031c5e4::t_e8003eebc6746c 4,14,26,29,32-33,37-39,58-59,87-90,105,109,113,125-126,143-144,154-161,164-169
+test/commercial.test.ts
+  s_6f40dab031c5e4::t_8a63b72b6b82f9 105,109-110,184-222
+  s_6f40dab031c5e4::t_956a84526854da 223-224
+web/admin/admin.js
+  s_6f40dab031c5e4::t_9753b9acac6db2 363,879,909-911,935-936,943-944,1080,1082,1114-1115,1117,1123
+test/shop.e2e.ts
+  s_6f40dab031c5e4::t_8a63b72b6b82f9 117
+docs/support/wissen.md
+  s_6f40dab031c5e4::t_e38fed631049bd 15-21
+src/orders.ts
+  s_6f40dab031c5e4::t_806168a3374ce9 112,115-116
+docs/KOMMERZIELL.md
+  s_6f40dab031c5e4::t_fbde1a0fa92c13 23-25,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5560e0cef3734af3a7387a0f3dab8ccccf35796",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
