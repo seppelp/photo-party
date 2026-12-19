@@ -309,7 +309,9 @@ function renderSettings() {
           <option value="all" ${s.visibility === 'all' ? 'selected' : ''}>Alle Gäste sehen alle Bilder</option>
           <option value="own" ${s.visibility === 'own' ? 'selected' : ''}>Gäste sehen nur ihre eigenen (Diashow zeigt trotzdem alle)</option></select></label>
         ${chk('premoderate', 'Erst nach Freigabe sichtbar', 'Neue Gäste-Fotos erscheinen erst, wenn du sie unter „Fotos“ freigibst.')}
-        ${chk('guestDownload', 'Gäste dürfen Bilder herunterladen', 'In voller Größe aus der Großansicht.')}
+        ${chk('guestDownload', 'Gäste dürfen Bilder herunterladen', 'Einzeln, als Auswahl oder alle – am Handy direkt in die Fotos-App, am Computer als ZIP. Aus: nur die eigenen Fotos.')}
+        ${chk('shareFull', 'Teilen: volle Auflösung', 'Über „Teilen“ hochgeladene Fotos bleiben in Originalgröße (mehr Datenvolumen auf der Feier). Aus: verkleinert auf die längste Kante unten.')}
+        ${chk('tasksFull', 'Aufgaben: volle Auflösung', 'Fotos zu Aufgaben, Challenges und „Foto mit …“ in Originalgröße. Aus (empfohlen): verkleinert – dann geht es schneller und der Gast bekommt sofort seine nächste Aufgabe.')}
         ${chk('boxVisible', 'Fotobox-Bilder in der Galerie zeigen', 'Gäste können außerdem nach Aufgaben, Geteilt und Fotobox filtern.')}
         <p class="small muted" style="margin:4px 0 8px">Aufnahmedatum und Kamera bleiben in den Originalen immer erhalten; alle anderen Metadaten werden entfernt.</p>
         ${chk('keepGps', 'Aufnahmeort behalten (nur auf der Feier)', 'GPS bleibt nur bei Fotos, die im Umkreis von 1 km um die Location entstanden sind – Fotos von zu Hause, aus dem Urlaub usw. verlieren ihn weiterhin. Gäste sehen einen Hinweis.')}
@@ -318,7 +320,7 @@ function renderSettings() {
         <label>Fotobox-Galerie (Link) <input name="boxGalleryUrl" type="url" value="${esc(s.boxGalleryUrl ?? '')}" placeholder="https://fotobox.example.com/galerie/lisa-tim/" ${S.me.role === 'host' ? 'readonly' : ''}>
           <small class="muted">Die Galerie, auf die die Fotobox per FTP hochlädt. Neue Bilder werden jede Minute übernommen; leer = kein Abgleich.</small></label>
         <div class="form-grid">
-          <label>Längste Kante beim Speichern (px)<input type="number" name="maxEdge" min="1024" max="8000" step="1" value="${s.maxEdge}"><small class="muted">3000 ≈ 1–2 MB je Foto; Handys verkleinern vor dem Hochladen.</small></label>
+          <label>Längste Kante beim Speichern (px)<input type="number" name="maxEdge" min="1024" max="8000" step="1" value="${s.maxEdge}"><small class="muted">Gilt für die Fotobox und für Teilen bzw. Aufgaben, wenn deren Schalter „volle Auflösung“ aus ist (3000 ≈ 1–2 MB).</small></label>
           <label>Hochladen möglich bis (leer = unbegrenzt)<input type="date" name="uploadUntil" value="${s.uploadUntil}"></label>
         </div>
       </fieldset>
@@ -378,7 +380,7 @@ function renderSettings() {
       title: f.title.value, subtitle: f.subtitle.value, date: f.date.value, welcome: f.welcome.value, slug: f.slug.value.trim(), password: f.password.value,
       theme: { primary: f.c_primary.value, accent: f.c_accent.value, bg: f.c_bg.value, text: f.c_text.value, font: f.font.value },
       settings: {
-        startTab: f.startTab.value, keepGps: f.keepGps.checked, venue: f.venue.value, visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
+        startTab: f.startTab.value, keepGps: f.keepGps.checked, venue: f.venue.value, visibility: f.visibility.value, premoderate: f.premoderate.checked, guestDownload: f.guestDownload.checked, shareFull: f.shareFull.checked, tasksFull: f.tasksFull.checked, boxVisible: f.boxVisible.checked, boxGalleryUrl: f.boxGalleryUrl.value.trim(),
         guestTasks: f.guestTasks.checked, leaderboard: f.leaderboard.checked, maxEdge: Number(f.maxEdge.value), uploadUntil: f.uploadUntil.value,
         handSize: Number(f.handSize.value), slideshowSeconds: Number(f.slideshowSeconds.value),
         personTasks: Number(f.personTasks.value), personPoints: Number(f.personPoints.value), goneReports: Number(f.goneReports.value),

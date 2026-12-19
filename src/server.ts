@@ -19,7 +19,7 @@ import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestSt
 import { challengeForGuest, challengeForUpload, startChallenge, endChallenge, listChallenges, activeChallenge, addGreeting, ownGreetings, publicGreetings, adminGreetings, greetingById, setGreetingFlags, deleteGreeting, greetingView } from './extras.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
-  fileFor, renderImage, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind, saveAvatar, setGuestAvatar, avatarFile } from './photos.ts';
+  fileFor, renderImage, backfillPhotoDates, guestDownloadable, downloadName, photoDate, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind, saveAvatar, setGuestAvatar, avatarFile } from './photos.ts';
 import {
   verifyAdmin, createAdminSession, adminBySession, endAdminSession, blocked, failed, succeeded,
   listHosts, createHost, resetHost, deleteHost, type AdminInfo,
@@ -149,7 +149,7 @@ function publicEvent(ev: EventRow) {
 function guestSettings(ev: EventRow) {
   const s = ev.settings;
   const closed = !!s.uploadUntil && new Date().toISOString().slice(0, 10) > s.uploadUntil;
-  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
+  return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, shareFull: s.shareFull, tasksFull: s.tasksFull, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
     bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn,
     teamsOn: s.teamsOn && s.tables.length > 0, tables: s.teamsOn ? s.tables : [], greetingsOn: s.greetingsOn, greetingsTo: s.greetingsTo,
     keepGps: s.keepGps && s.venueLat !== null };
@@ -325,6 +325,20 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       const list = guestPhotos(ev, g, { before, after: Number(url.searchParams.get('after')) || 0, limit: Number(url.searchParams.get('limit')) || 60, mine: kind === 'mine' || url.searchParams.get('mine') === '1', kind });
       return json(req, res, 200, { photos: list.map((p) => photoView(p, g)), counts: before ? undefined : kindCounts(ev, g) });
     }
+    // Herunterladen: Liste (für „Alle auswählen“) und ZIP am Computer
+    if ((pathname === '/api/downloadable' || pathname === '/api/zip') && method === 'GET') {
+      const k = String(url.searchParams.get('kind') ?? 'all');
+      const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';
+      const raw = url.searchParams.get('ids');
+      const ids = raw ? raw.split('.').map((x) => parseInt(x, 36)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 5000) : undefined;
+      const rows = guestDownloadable(ev, g, kind, ids).map((p) => { const d = photoDate(ev.id, p); return { ...p, local: d.local, at: d.at }; });
+      if (pathname === '/api/downloadable') return json(req, res, 200, { photos: rows.map((p) => ({ id: p.id, file: p.file, name: downloadName(p), at: p.at })) });
+      if (!rows.length) return err(req, res, 404, 'Keine Fotos ausgewählt');
+      res.writeHead(200, { ...COMMON, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${ev.slug}-fotos.zip"`, 'Cache-Control': 'no-store' });
+      try { await writeZip(res, rows.reverse().map((p) => ({ name: downloadName(p), path: fileFor(ev.id, 'full', p.file), mtime: new Date(p.at) }))); res.end(); }
+      catch (e) { console.error('ZIP abgebrochen:', (e as Error).message); res.destroy(); }
+      return;
+    }
     const pm = /^\/api\/photos\/(\d+)$/.exec(pathname);
     if (pm && method === 'PATCH') {
       // Gast ändert den Kommentar zu seinem eigenen Foto
@@ -368,7 +382,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     if (!visibleToGuest(ev, g, p)) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
     const size = im[1] as Size;
     if (size === 'full' && !ev.settings.guestDownload && p.guest_id !== g.id) return respond(req, res, 403, { 'Content-Type': 'text/plain' }, 'Download abgeschaltet');
-    const extra: Record<string, string> = url.searchParams.get('dl') === '1' ? { 'Content-Disposition': `attachment; filename="${ev.slug}-${p.id}.jpg"` } : {};
+    const extra: Record<string, string> = url.searchParams.get('dl') === '1' ? { 'Content-Disposition': `attachment; filename="${downloadName({ ...p, local: photoDate(ev.id, p).local, guest: (db.prepare('SELECT name FROM guests WHERE id = ?').get(p.guest_id) as any)?.name ?? p.guest_name })}"` } : {};
     return serveFile(req, res, fileFor(ev.id, size, p.file), extra);
   }
   if (pathname === '/manifest.webmanifest') {
@@ -457,7 +471,7 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     }
   }
   let saved;
-  try { saved = await savePhoto(ev, buf, { guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person, challengeId, oriented: req.headers['x-oriented'] === '1' }); }
+  try { saved = await savePhoto(ev, buf, { full: (taskId || person || challengeId ? ev.settings.tasksFull : ev.settings.shareFull) && req.headers['x-full'] === '1', guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person, challengeId, oriented: req.headers['x-oriented'] === '1' }); }
   catch (e) { console.error('Bild nicht lesbar:', (e as Error).message); return err(req, res, 422, 'Dieses Bild konnte nicht gelesen werden'); }
   if (saved.duplicate) {
     // Dasselbe Bild nochmal, jetzt aber für eine Aufgabe: Aufgabe nachtragen, wenn das Bild noch keine hat
@@ -825,5 +839,6 @@ server.requestTimeout = 15 * 60 * 1000; // große Uploads über langsames Mobiln
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   startBoxSync(announceBoxPhoto);
   startDbSnapshots();
+  setTimeout(() => backfillPhotoDates().then((r) => { if (r.checked) console.log(`Aufnahmedaten: ${r.fixed} von ${r.checked} Fotos ergänzt`); }).catch((e) => console.error('Aufnahmedaten:', e.message)), 5000).unref();
   server.listen(PORT, HOST, () => console.log(`party: http://${HOST}:${PORT}  Verwaltung: ${BASE}  Feiern: *.${BASE}  (Daten: ${process.env.DATA_DIR ?? 'data'})`));
 }

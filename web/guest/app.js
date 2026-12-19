@@ -226,6 +226,7 @@ $('#challenge-banner').addEventListener('click', (e) => {
 
 /* ---------- „Foto mit …“: Namen anderer Gäste ---------- */
 const isGame = (q) => !!(q.taskId || q.person || q.challenge);
+const FULL_EDGE = 8000;   // „Teilen“: volle Auflösung (Handyfotos haben meist 4000–6000 px)
 function renderPersons() {
   const on = !!state.settings.personsOn;
   $('#persons').hidden = !on;
@@ -425,11 +426,11 @@ async function jpegExif(file) {
 }
 /** Verkleinert auf die eingestellte Kantenlänge; kleine JPEGs gehen unverändert raus. Beim Verkleinern wird der
  *  EXIF-Block des Originals übernommen (das Bild ist dann schon gedreht → X-Oriented). */
-async function prepare(file, maxEdge, keepExif = true) {
+async function prepare(file, maxEdge, keepExif = true, maxBytes = 15e6) {
   let src, w, h;
   try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); w = src.width; h = src.height; }
   catch { src = await loadImageEl(file); w = src.naturalWidth; h = src.naturalHeight; }
-  if (file.type === 'image/jpeg' && Math.max(w, h) <= maxEdge && file.size <= 15e6) { src.close?.(); return file; }
+  if (file.type === 'image/jpeg' && Math.max(w, h) <= maxEdge && file.size <= maxBytes) { src.close?.(); return file; }
   const s = Math.min(1, maxEdge / Math.max(w, h));
   const cw = Math.round(w * s), ch = Math.round(h * s);
   const c = document.createElement('canvas'); c.width = cw; c.height = ch;
@@ -451,6 +452,7 @@ function send(item) {
     if (item.hash) x.setRequestHeader('X-Hash', item.hash);
     if (item.taken) x.setRequestHeader('X-Taken', String(item.taken));
     if (item.oriented) x.setRequestHeader('X-Oriented', '1');
+    if (item.full) x.setRequestHeader('X-Full', '1');
     if (item.taskId) x.setRequestHeader('X-Task', String(item.taskId));
     else if (item.challenge) x.setRequestHeader('X-Challenge', String(item.challenge.id));
     else if (item.person) x.setRequestHeader('X-Person', encodeURIComponent(item.person.name));
@@ -469,7 +471,9 @@ async function run(item) {
     if (!item.blob) {
       item.status = 'prep'; renderQueueItem(item);
       item.hash = await sha256(item.file);
-      item.blob = await prepare(item.file, state.settings.maxEdge || 3000);
+      // Teilen: volle Qualität (JPEG geht unverändert raus). Aufgaben: verkleinert, damit es schnell geht.
+      item.full = isGame(item) ? state.settings.tasksFull === true : state.settings.shareFull !== false;
+      item.blob = item.full ? await prepare(item.file, FULL_EDGE, true, 38e6) : await prepare(item.file, state.settings.maxEdge || 3000);
       item.oriented = item.blob !== item.file;
       if (isGame(item)) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, person: item.person, challenge: item.challenge, oriented: item.oriented, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
     }
@@ -581,7 +585,7 @@ async function loadGallery(reset = false) {
   g.loading = false;
   $('#grid-end').textContent = g.end ? (g.photos.length ? `${g.photos.length} ${g.photos.length === 1 ? 'Foto' : 'Fotos'}` : 'Noch keine Fotos – mach das erste! 📸') : '';
 }
-const tile = (p, isNew = false) => `<button class="tile ${isNew ? 'new' : ''}" data-id="${p.id}"><img src="/img/thumb/${p.file}.webp" alt="" loading="lazy">${p.pending ? '<span class="tile-badge">wartet auf Freigabe</span>' : p.source === 'box' ? '<span class="tile-badge">📸 Fotobox</span>' : ''}</button>`;
+const tile = (p, isNew = false) => `<button class="tile ${isNew ? 'new' : ''} ${sel.ids.has(p.id) ? 'picked' : ''}" data-id="${p.id}"><img src="/img/thumb/${p.file}.webp" alt="" loading="lazy">${p.pending ? '<span class="tile-badge">wartet auf Freigabe</span>' : p.source === 'box' ? '<span class="tile-badge">📸 Fotobox</span>' : ''}</button>`;
 function renderCounts(c) {
   for (const b of $$('.seg-btn')) {
     const n = c[b.dataset.filter];
@@ -615,6 +619,7 @@ for (const b of $$('.seg-btn')) b.addEventListener('click', () => {
 });
 $('#grid').addEventListener('click', (e) => {
   const t = e.target.closest('.tile'); if (!t) return;
+  if (sel.on) { togglePick(Number(t.dataset.id), t); return; }
   openLightbox(state.gallery.photos.findIndex((p) => p.id === Number(t.dataset.id)));
 });
 
@@ -634,6 +639,7 @@ function openLightbox(i) {
   const dl = $('.lb-dl');
   dl.hidden = !(state.settings.guestDownload || p.mine);
   dl.href = `/img/full/${p.file}.jpg?dl=1`;
+  dl.dataset.id = p.id;
   $('.lb-del').hidden = !p.mine;
   // Nachbarn vorladen
   for (const j of [i - 1, i + 1]) { const n = state.gallery.photos[j]; if (n) new Image().src = `/img/preview/${n.file}.webp`; }
@@ -903,3 +909,124 @@ function setupInstall() {
   };
   setTimeout(offer, state.justLoggedIn ? 12000 : 4000);
 }
+
+
+/* ================================================================ Auswählen und sichern
+ * Handy: über das Teilen-Menü direkt in die Foto-App („Bilder sichern“ auf dem iPhone, Google Fotos / Galerie auf
+ * Android) – in Portionen zu 20, weil Handys bei sehr vielen Fotos auf einmal abbrechen. Jede Portion braucht einen
+ * Tipp, weil Browser das Teilen-Menü nur nach einem Tipp öffnen dürfen. Computer: ZIP. */
+const sel = { on: false, ids: new Set(), all: null };   // all = Filter, wenn „Alle“ gewählt (dann ZIP ohne ID-Liste)
+const CHUNK = 20;
+const canShareFiles = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'image/jpeg' })], 'x.jpg', { type: 'image/jpeg' })] }); } catch { return false; } };
+const mobile = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const mayPick = (p) => state.settings.guestDownload || p.mine;
+function setSelecting(on) {
+  sel.on = on; if (!on) { sel.ids.clear(); sel.all = null; }
+  document.body.classList.toggle('selecting', on);
+  $('#sel-bar').hidden = !on;
+  $('#sel-toggle span').textContent = on ? 'Fertig' : 'Auswählen';
+  for (const t of $$('#grid .tile')) t.classList.toggle('picked', sel.ids.has(Number(t.dataset.id)));
+  renderSel();
+}
+function togglePick(id, t) {
+  const p = state.gallery.photos.find((x) => x.id === id);
+  if (p && !mayPick(p)) { toast('Bei dieser Feier kannst du nur deine eigenen Fotos herunterladen'); return; }
+  sel.all = null;
+  if (sel.ids.has(id)) sel.ids.delete(id); else sel.ids.add(id);
+  t.classList.toggle('picked', sel.ids.has(id));
+  renderSel();
+}
+function renderSel() {
+  const n = sel.ids.size;
+  $('#sel-count').textContent = n ? `${n} ${n === 1 ? 'Foto' : 'Fotos'} ausgewählt` : 'Tippe Fotos an';
+  const share = mobile() && canShareFiles();
+  $('#sel-save').disabled = !n;
+  $('#sel-save span').textContent = share ? (n > CHUNK ? `${n} in die Fotos-App` : 'In die Fotos-App') : 'Herunterladen';
+  $('#sel-save').hidden = !share && false;
+  const zip = $('#sel-zip');
+  zip.setAttribute('aria-disabled', String(!n));
+  zip.href = n ? (sel.all ? `/api/zip?kind=${sel.all}` : `/api/zip?ids=${[...sel.ids].map((x) => x.toString(36)).join('.')}`) : '#';
+  zip.hidden = !share ? true : false;   // am Computer macht „Herunterladen“ schon das ZIP
+}
+$('#sel-toggle').addEventListener('click', () => setSelecting(!sel.on));
+$('#sel-done').addEventListener('click', () => setSelecting(false));
+$('#sel-none').addEventListener('click', () => { sel.ids.clear(); sel.all = null; for (const t of $$('#grid .tile.picked')) t.classList.remove('picked'); renderSel(); });
+$('#sel-all').addEventListener('click', async () => {
+  try {
+    const f = state.gallery.filter;
+    const r = await api(`/api/downloadable?kind=${f}`);
+    sel.ids = new Set(r.photos.map((p) => p.id)); sel.all = f;
+    for (const t of $$('#grid .tile')) t.classList.toggle('picked', sel.ids.has(Number(t.dataset.id)));
+    renderSel();
+    if (!state.settings.guestDownload && f !== 'mine') toast('Ausgewählt sind deine eigenen Fotos – mehr erlaubt diese Feier nicht');
+  } catch (e) { toast(e.message); }
+});
+$('#sel-save').addEventListener('click', () => {
+  const ids = [...sel.ids];
+  if (!(mobile() && canShareFiles())) { location.href = $('#sel-zip').href; return; }
+  startSave(ids);
+});
+
+/* Portionen: laden → Knopf „20 Fotos sichern“ (Tipp öffnet das Teilen-Menü) → nächste Portion */
+let saveRun = null;
+async function startSave(ids) {
+  const r = await api(`/api/downloadable?kind=all&ids=${ids.map((x) => x.toString(36)).join('.')}`).catch((e) => { toast(e.message); return null; });
+  if (!r?.photos.length) return;
+  const list = r.photos.slice().reverse();   // älteste zuerst – so landen sie in der richtigen Reihenfolge
+  saveRun = { list, pos: 0, files: null, cancelled: false };
+  $('#save-dlg').showModal();
+  prepareChunk();
+}
+async function prepareChunk() {
+  const run = saveRun; if (!run) return;
+  const part = run.list.slice(run.pos, run.pos + CHUNK);
+  const total = run.list.length, from = run.pos + 1, to = run.pos + part.length;
+  $('#save-title').textContent = total > CHUNK ? `Fotos ${from}–${to} von ${total}` : `${total} ${total === 1 ? 'Foto' : 'Fotos'} sichern`;
+  $('#save-text').textContent = 'Wird vorbereitet …';
+  $('#save-go').disabled = true; $('#save-go').textContent = 'Lädt …';
+  const files = [];
+  for (const [i, p] of part.entries()) {
+    if (run.cancelled) return;
+    try {
+      const b = await fetch(`/img/full/${p.file}.jpg`, { credentials: 'same-origin' }).then((x) => { if (!x.ok) throw new Error(); return x.blob(); });
+      files.push(new File([b], p.name, { type: 'image/jpeg', lastModified: Date.parse(p.at) || Date.now() }));
+    } catch { /* einzelnes Foto überspringen */ }
+    $('#save-bar').style.width = `${Math.round(((run.pos + i + 1) / total) * 100)}%`;
+  }
+  run.files = files;
+  $('#save-text').textContent = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)
+    ? 'Tippe auf den Knopf und im nächsten Fenster auf „Bilder sichern“ – dann sind sie in deiner Fotos-App.'
+    : 'Tippe auf den Knopf und wähle z. B. „Google Fotos“ oder „In Galerie speichern“.';
+  $('#save-go').disabled = !files.length;
+  $('#save-go').textContent = `${files.length} ${files.length === 1 ? 'Foto' : 'Fotos'} sichern`;
+}
+$('#save-go').addEventListener('click', async () => {
+  const run = saveRun; if (!run?.files?.length) return;
+  try { await navigator.share({ files: run.files }); }
+  catch (e) { if (e.name === 'AbortError') return; toast('Teilen ging nicht – lade die Fotos als ZIP'); location.href = `/api/zip?ids=${run.list.slice(run.pos, run.pos + CHUNK).map((p) => p.id.toString(36)).join('.')}`; return; }
+  run.pos += CHUNK; run.files = null;
+  if (run.pos >= run.list.length) {
+    $('#save-dlg').close(); saveRun = null;
+    toast(`✓ ${run.list.length} ${run.list.length === 1 ? 'Foto' : 'Fotos'} gesichert`, 4000);
+    setSelecting(false);
+    return;
+  }
+  $('#save-go').textContent = 'Weiter …';
+  prepareChunk();
+});
+const stopSave = () => { if (saveRun) saveRun.cancelled = true; saveRun = null; $('#save-dlg').close(); };
+$('#save-cancel').addEventListener('click', stopSave);
+$('#save-dlg').addEventListener('cancel', stopSave);
+
+// Einzelnes Foto in der Großansicht: am Handy direkt über das Teilen-Menü in die Fotos-App
+$('.lb-dl').addEventListener('click', async (e) => {
+  if (!(mobile() && canShareFiles())) return;     // Computer: normaler Download (Dateiname mit Datum)
+  e.preventDefault();
+  const p = state.gallery.photos[state.lbIndex]; if (!p) return;
+  try {
+    const r = await api(`/api/downloadable?kind=all&ids=${p.id.toString(36)}`);
+    const it = r.photos[0]; if (!it) return;
+    const b = await fetch(`/img/full/${it.file}.jpg`).then((x) => x.blob());
+    await navigator.share({ files: [new File([b], it.name, { type: 'image/jpeg', lastModified: Date.parse(it.at) || Date.now() })] });
+  } catch (er) { if (er.name !== 'AbortError') location.href = e.currentTarget?.href ?? `/img/full/${p.file}.jpg?dl=1`; }
+});

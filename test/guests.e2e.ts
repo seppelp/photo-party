@@ -86,3 +86,49 @@ test('Verwaltung: Doppelte zusammenführen (Fotos und Geräte wandern mit), Gast
   assert.equal(r2.data.photos, 3);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM photos WHERE event_id = ?').get(ev.id) as any).n, 0);
 });
+
+test('Herunterladen: Liste und ZIP für Gäste, Dateiname mit Datum; bei abgeschaltetem Download nur eigene Fotos', async () => {
+  const { updateEvent } = await import('../src/db.ts');
+  const ev = createEvent({ slug: 'download', title: 'DL', password: 'probe' }) as any;
+  const host = 'download.gaeste.test';
+  const a = createGuest(ev.id, 'Anna'), b = createGuest(ev.id, 'Ben');
+  const addPhoto = (gid: number) => db.prepare("INSERT INTO photos (event_id, guest_id, file, created_at) VALUES (?, ?, ?, ?)").run(ev.id, gid, Math.random().toString(16).slice(2).padEnd(24, '0').slice(0, 24), '2026-12-20T20:14:00.000Z');
+  addPhoto(a.guest.id); addPhoto(a.guest.id); addPhoto(b.guest.id);
+  const list = await call(host, 'GET', '/api/downloadable?kind=all', undefined, `pf_g=${b.token}`);
+  assert.equal(list.data.photos.length, 3);
+  assert.match(list.data.photos[0].name, /^2026-12-20_\d{2}-14_(Anna|Ben)_\d+\.jpg$/);
+  const ids = list.data.photos.slice(0, 2).map((p: any) => p.id.toString(36)).join('.');
+  const sub = await call(host, 'GET', `/api/downloadable?ids=${ids}`, undefined, `pf_g=${b.token}`);
+  assert.equal(sub.data.photos.length, 2);
+  const zip = await new Promise<{ status: number; type: string }>((resolve) => http.get({ host: '127.0.0.1', port, path: `/api/zip?ids=${ids}`, headers: { Host: host, Cookie: `pf_g=${b.token}` } }, (res) => { res.resume(); resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type']) }); }));
+  assert.deepEqual(zip, { status: 200, type: 'application/zip' });
+  updateEvent(ev.id, { settings: { guestDownload: false } });
+  const own = await call(host, 'GET', '/api/downloadable?kind=all', undefined, `pf_g=${b.token}`);
+  assert.equal(own.data.photos.length, 1, 'nur das eigene Foto');
+  assert.equal((await call(host, 'GET', '/api/downloadable', undefined)).status, 401, 'nur angemeldet');
+});
+
+test('Volle Auflösung: Schalter für Teilen und Aufgaben getrennt je Feier', async () => {
+  const sharp = (await import('sharp')).default;
+  const { updateEvent } = await import('../src/db.ts');
+  const ev = createEvent({ slug: 'aufloesung', title: 'Auflösung', password: 'probe' }) as any;
+  const host = 'aufloesung.gaeste.test';
+  const task = db.prepare("INSERT INTO tasks (event_id, text, points, created_at) VALUES (?, 'Ein Foto', 1, ?)").run(ev.id, now()).lastInsertRowid;
+  const g = createGuest(ev.id, 'Uli');
+  const img = await sharp({ create: { width: 5000, height: 2500, channels: 3, background: '#468' } }).jpeg({ quality: 70 }).toBuffer();
+  const up = (headers: Record<string, string>) => new Promise<any>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/upload', method: 'POST', headers: { Host: host, 'X-Party': '1', Cookie: `pf_g=${g.token}`, 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'X-Hash': Math.random().toString(16).slice(2).padEnd(64, 'a').slice(0, 64), ...headers } }, (res) => {
+      const c: Buffer[] = []; res.on('data', (d) => c.push(d)); res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(Buffer.concat(c).toString() || 'null') }));
+    });
+    req.on('error', reject); req.end(img);
+  });
+  const width = (id: number) => (db.prepare('SELECT width FROM photos WHERE id = ?').get(id) as any).width;
+  // Standard: Teilen voll, Aufgaben verkleinert
+  const s1 = await up({ 'X-Full': '1' }); assert.equal(s1.status, 201, JSON.stringify(s1.data)); assert.equal(width(s1.data.id), 5000);
+  const t1 = await up({ 'X-Full': '1', 'X-Task': String(task) }); assert.equal(width(t1.data.id), 3000);
+  // umgedreht
+  updateEvent(ev.id, { settings: { shareFull: false, tasksFull: true } });
+  db.prepare('DELETE FROM photos WHERE event_id = ?').run(ev.id);
+  const s2 = await up({ 'X-Full': '1' }); assert.equal(width(s2.data.id), 3000);
+  const t2 = await up({ 'X-Full': '1', 'X-Task': String(task) }); assert.equal(width(t2.data.id), 5000);
+});

@@ -122,10 +122,20 @@
             <button class="seg-btn" data-filter="box">Fotobox <small></small></button>
             <button class="seg-btn" data-filter="mine">Meine <small></small></button>
           </div>
+          <button class="btn small sel-toggle" id="sel-toggle" type="button"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-check"/></svg><span>Auswählen</span></button>
         </div>
         <p class="hint own-only" id="own-only-hint" hidden><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-eye"/></svg> Bei dieser Feier siehst du nur deine eigenen Bilder.</p>
         <div id="grid" class="grid"></div>
         <div id="grid-end" class="grid-end"></div>
+        <div class="sel-bar" id="sel-bar" hidden>
+          <div class="sel-top"><b id="sel-count">0 ausgewählt</b>
+            <span class="sel-quick"><button type="button" class="btn ghost small" id="sel-all">Alle</button><button type="button" class="btn ghost small" id="sel-none">Keine</button></span></div>
+          <div class="sel-actions">
+            <button type="button" class="btn primary" id="sel-save" disabled><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-download"/></svg><span>Sichern</span></button>
+            <a class="btn" id="sel-zip" aria-disabled="true">Als ZIP</a>
+            <button type="button" class="btn ghost" id="sel-done">Fertig</button>
+          </div>
+        </div>
       </div>
 
       <!-- Rangliste -->
@@ -291,6 +301,16 @@
       </div>
     </div>
   </div>
+
+  <dialog id="save-dlg" class="sheet">
+    <h3 id="save-title">Fotos sichern</h3>
+    <p class="muted small" id="save-text"></p>
+    <div class="save-progress"><i id="save-bar"></i></div>
+    <div class="install-actions">
+      <button type="button" class="btn primary block" id="save-go" disabled>Lädt …</button>
+      <button type="button" class="btn block ghost" id="save-cancel">Abbrechen</button>
+    </div>
+  </dialog>
 
   <div id="toast" class="toast" hidden></div>
   <script src="/app.js" type="module"></script>

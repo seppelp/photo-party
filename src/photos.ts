@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-import { readPhotoMeta, exifToWrite, type Venue } from './exif.ts';
-import { db, now, eventDir, type EventRow, type Guest } from './db.ts';
+import { readPhotoMeta, exifToWrite, type Venue, withFallbackDate, addJpegDate, readJpegDate, exifLocal } from './exif.ts';
+import { db, now, eventDir, DATA_DIR, type EventRow, type Guest } from './db.ts';
 
 sharp.cache(false);
 sharp.concurrency(1);
@@ -12,6 +12,8 @@ sharp.concurrency(1);
 export const SIZES = { full: 'jpg', preview: 'webp', thumb: 'webp' } as const;
 export type Size = keyof typeof SIZES;
 export const MAX_UPLOAD = 40 * 1024 * 1024;
+/** „Teilen“ speichert in voller Auflösung bis zu dieser Kantenlänge (deckt Handys und die meisten Kameras ab). */
+export const FULL_EDGE = 8000;
 
 /* ---------- Verarbeitungs-Warteschlange ----------
  * Höchstens PROCESS_SLOTS Bilder gleichzeitig (Speicher: ein 48-MP-Foto braucht dekodiert ~150 MB).
@@ -51,18 +53,19 @@ export const fileFor = (eventId: number, size: Size, file: string) => path.join(
 /** Schreibt full/preview/thumb. In die Originaldatei (full) kommen nur ausgewählte Metadaten zurück: Aufnahmedatum
  *  und Kamera immer, der Aufnahmeort nur im Umkreis von venue (siehe exif.ts). Vorschau und Thumbnail haben keine.
  *  oriented = der Browser hat das Bild schon gedreht (EXIF-Orientierung nicht noch einmal anwenden). */
-export async function renderImage(buf: Buffer, eventId: number, maxEdge: number, prio = 0, opts: { oriented?: boolean; venue?: Venue | null } = {}): Promise<{ file: string; width: number; height: number; bytes: number; gpsKept: boolean }> {
+export async function renderImage(buf: Buffer, eventId: number, maxEdge: number, prio = 0, opts: { oriented?: boolean; venue?: Venue | null; uploadedAt?: Date; quality?: number } = {}): Promise<{ file: string; width: number; height: number; bytes: number; gpsKept: boolean }> {
   return slot(eventId, prio, async () => {
     const file = crypto.randomBytes(12).toString('hex');
     const input = sharp(buf, { failOn: 'none', limitInputPixels: 120_000_000 });
     const meta = readPhotoMeta((await input.metadata().catch(() => null))?.exif);
-    const keep = exifToWrite(meta, opts.venue ?? null);
+    // Ohne Aufnahmedatum der Kamera gilt die Upload-Zeit (Fotos sortieren sich in Handy-Galerien sonst falsch ein)
+    const keep = opts.uploadedAt ? withFallbackDate(exifToWrite(meta, opts.venue ?? null), opts.uploadedAt) : exifToWrite(meta, opts.venue ?? null);
     const base = opts.oriented ? input : input.rotate();
     const dir = eventDir(eventId);
     for (const s of Object.keys(SIZES)) fs.mkdirSync(path.join(dir, s), { recursive: true });
     let fullImg = base.clone().resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true });
     if (keep) fullImg = fullImg.withExif(keep.exif as any);
-    const full = await fullImg.jpeg({ quality: 88, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true });
+    const full = await fullImg.jpeg({ quality: opts.quality ?? 88, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true });
     fs.writeFileSync(fileFor(eventId, 'full', file), full.data);
     await sharp(full.data).resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(fileFor(eventId, 'preview', file));
     await sharp(full.data).resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 72 }).toFile(fileFor(eventId, 'thumb', file));
@@ -74,7 +77,7 @@ export function removeFiles(eventId: number, file: string): void {
   for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
 }
 
-export interface PhotoInput { guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; oriented?: boolean }
+export interface PhotoInput { full?: boolean; guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; oriented?: boolean }
 
 /** Kommentar eines Gastes: Steuerzeichen raus, Leerraum zusammenfassen, max. 280 Zeichen; leer = null. */
 export const COMMENT_MAX = 280;
@@ -93,7 +96,9 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
   // Vorrang: Bingo-Fotos (der Gast wartet auf seine neue Karte) und die Fotobox
   const s = ev.settings;
   const venue = s.keepGps && s.venueLat !== null && s.venueLon !== null ? { lat: s.venueLat, lon: s.venueLon, radius: VENUE_RADIUS_M } : null;
-  const r = await renderImage(buf, ev.id, s.maxEdge, inp.taskId || inp.person || inp.challengeId || inp.source === 'box' ? 1 : 0, { oriented: inp.oriented, venue });
+  // Volle Auflösung und hohe Qualität, wenn der Schalter der Feier es vorsieht; sonst längste Kante der Feier
+  const full = !!inp.full && inp.source === 'guest';   // Schalter der Feier: geprüft beim Upload (Teilen / Aufgaben getrennt)
+  const r = await renderImage(buf, ev.id, full ? FULL_EDGE : s.maxEdge, inp.taskId || inp.person || inp.challengeId || inp.source === 'box' ? 1 : 0, { oriented: inp.oriented, venue, uploadedAt: new Date(), quality: full ? 92 : 88 });
   const approved = inp.source === 'guest' && ev.settings.premoderate ? 0 : 1;
   try {
     const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin, comment, value, person, person_key, person_guest_id, pair_key, challenge_id)
@@ -142,6 +147,45 @@ export function guestPhotos(ev: EventRow, g: Guest, opts: { before?: number; lim
   if (opts.before) { where.push('p.id < ?'); args.push(opts.before); }
   if (opts.after) { where.push('p.id > ?'); args.push(opts.after); }
   return db.prepare(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`).all(...args, limit) as any[];
+}
+
+/** Fotos, die ein Gast herunterladen darf (für „Auswählen“/„Alle sichern“): sichtbar für ihn und – wenn die Feier den
+ *  Download abgeschaltet hat – nur die eigenen. Neueste zuerst, höchstens 5000. */
+export function guestDownloadable(ev: EventRow, g: Guest, kind: Kind = 'all', ids?: number[]): any[] {
+  const where = ['p.event_id = ?', 'p.hidden = 0'];
+  const args: any[] = [ev.id];
+  if (kind === 'mine' || ev.settings.visibility === 'own' || !ev.settings.guestDownload) { where.push('p.guest_id = ?'); args.push(g.id); }
+  else { where.push('(p.approved = 1 OR p.guest_id = ?)'); args.push(g.id); if (!ev.settings.boxVisible) where.push("p.source <> 'box'"); }
+  for (const w of kindWhere(kind)) where.push(w);
+  if (ids) { if (!ids.length) return []; where.push(`p.id IN (${ids.map(() => '?').join(',')})`); args.push(...ids); }
+  return db.prepare(`SELECT p.id, p.file, p.source, p.created_at, p.taken_at, COALESCE(g.name, p.guest_name) AS guest FROM photos p
+    LEFT JOIN guests g ON g.id = p.guest_id WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT 5000`).all(...args) as any[];
+}
+/** Aufnahmedatum eines gespeicherten Fotos so, wie es im Bild steht (danach sortieren Foto-Apps).
+ *  local = Ortszeit, at = Zeitpunkt (ISO). Fehlt es im Bild: Upload-Zeit. Ergebnis wird zwischengespeichert. */
+const dateCache = new Map<string, { local: string; at: string }>();
+export function photoDate(eventId: number, p: { file: string; created_at: string }): { local: string; at: string } {
+  const hit = dateCache.get(p.file); if (hit) return hit;
+  let r: { local: string; at: string } | null = null;
+  try {
+    const fd = fs.openSync(fileFor(eventId, 'full', p.file), 'r');
+    const buf = Buffer.alloc(128 * 1024); const n = fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
+    const d = readJpegDate(buf.subarray(0, n));
+    if (d) {
+      const off = d.offset ?? exifLocal(new Date(`${d.local}Z`)).offset;
+      r = { local: d.local, at: new Date(`${d.local}${off}`).toISOString() };
+    }
+  } catch { /* Datei fehlt */ }
+  if (!r) { const c = new Date(p.created_at), l = exifLocal(c); r = { local: l.date.replace(/^(\d{4}):(\d{2}):(\d{2}) /, '$1-$2-$3T'), at: c.toISOString() }; }
+  if (dateCache.size > 20000) dateCache.clear();
+  dateCache.set(p.file, r);
+  return r;
+}
+/** Dateiname zum Herunterladen: „2026-12-20_21-14_Lisa_123.jpg“ – sortiert sich überall richtig. */
+export function downloadName(p: { id: number; local: string; guest?: string | null; source?: string }): string {
+  const local = p.local.slice(0, 16).replace('T', '_').replace(':', '-');
+  const who = (p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, '-').slice(0, 30) || 'Gast';
+  return `${local}_${who}_${p.id}.jpg`;
 }
 
 /** Filter nach Herkunft: Bingo = Gäste-Foto mit Aufgabe, Geteilt = Gäste-Foto ohne Aufgabe, Fotobox. */
@@ -216,4 +260,27 @@ export function setGuestAvatar(eventId: number, guestId: number, file: string | 
   const old = (db.prepare('SELECT avatar FROM guests WHERE id = ? AND event_id = ?').get(guestId, eventId) as any)?.avatar;
   db.prepare('UPDATE guests SET avatar = ? WHERE id = ? AND event_id = ?').run(file, guestId, eventId);
   if (old && old !== file) fs.rmSync(avatarFile(eventId, old), { force: true });
+}
+
+
+/** Einmalig für vorhandene Fotos: fehlendes Aufnahmedatum = Upload-Zeit (created_at) ins Original eintragen,
+ *  ohne das Bild neu zu berechnen. Läuft im Hintergrund; eine Markierungsdatei verhindert Wiederholungen. */
+export async function backfillPhotoDates(): Promise<{ checked: number; fixed: number }> {
+  const mark = path.join(DATA_DIR, '.exif-dates-v1');
+  if (fs.existsSync(mark)) return { checked: 0, fixed: 0 };
+  let checked = 0, fixed = 0;
+  for (const p of db.prepare('SELECT id, event_id, file, created_at FROM photos').all() as any[]) {
+    checked++;
+    const f = fileFor(p.event_id, 'full', p.file);
+    try {
+      const out = addJpegDate(fs.readFileSync(f), new Date(p.created_at));
+      if (!out) continue;
+      fs.writeFileSync(`${f}.tmp`, out); fs.renameSync(`${f}.tmp`, f); dateCache.delete(p.file);
+      db.prepare('UPDATE photos SET bytes = ? WHERE id = ?').run(out.length, p.id);
+      fixed++;
+    } catch { /* Datei fehlt: überspringen */ }
+    if (checked % 200 === 0) await new Promise((r) => setImmediate(r));
+  }
+  fs.writeFileSync(mark, `${new Date().toISOString()} geprüft ${checked}, ergänzt ${fixed}\n`);
+  return { checked, fixed };
 }

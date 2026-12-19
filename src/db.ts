@@ -196,6 +196,8 @@ export interface Settings {
   visibility: 'all' | 'own';   // Gäste sehen alle Bilder oder nur die eigenen
   premoderate: boolean;        // Gäste-Bilder erst nach Freigabe sichtbar
   guestDownload: boolean;      // Gäste dürfen Bilder in voller Größe laden
+  shareFull: boolean;          // „Teilen“ lädt Fotos in voller Auflösung hoch
+  tasksFull: boolean;          // Aufgaben, Challenges, „Foto mit …“ in voller Auflösung (sonst verkleinert = schneller)
   handSize: number;            // Bingo: sichtbare Aufgaben je Gast (3–5)
   guestTasks: boolean;         // Gäste dürfen Aufgaben anlegen
   leaderboard: boolean;        // Rangliste zeigen
@@ -223,7 +225,7 @@ export interface Settings {
 }
 export const DEFAULT_THEME: Theme = { primary: '#7a5c4f', accent: '#c9a27e', bg: '#fbf7f2', text: '#2e2723', font: 'elegant' };
 export const DEFAULT_SETTINGS: Settings = {
-  visibility: 'all', premoderate: false, guestDownload: true, handSize: 4, guestTasks: true, leaderboard: true,
+  visibility: 'all', premoderate: false, guestDownload: true, shareFull: true, tasksFull: false, handSize: 4, guestTasks: true, leaderboard: true,
   maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo', personTasks: 2, personPoints: 1, goneReports: 3,
   bingoOn: true, recordsOn: true, personsOn: true, challengesOn: true, teamsOn: false, tables: [], greetingsOn: true, greetingsTo: 'das Brautpaar',
   keepGps: false, venueLat: null, venueLon: null,
@@ -240,7 +242,7 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   const out = { ...base };
   if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
   if (s?.startTab === 'bingo' || s?.startTab === 'share') out.startTab = s.startTab;
-  for (const k of ['premoderate', 'guestDownload', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'teamsOn', 'greetingsOn', 'keepGps'] as const)
+  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'teamsOn', 'greetingsOn', 'keepGps'] as const)
     if (typeof s?.[k] === 'boolean') out[k] = s[k];
   if (Array.isArray(s?.tables)) {
     const seen = new Set<string>();

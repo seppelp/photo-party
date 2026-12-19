@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 // Eigene, leere Datenbank für die Tests
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-party-test-'));
 process.env.DATA_DIR = tmp;
+process.env.TZ = "Europe/Berlin";
 process.env.BOX_GALLERY_HOSTS = 'fotobox.example.com';
 const { parseGallery, takenFromName } = await import('../src/boxsync.ts');
 const { boxGalleryAllowed, createEvent, cleanSettings } = await import('../src/db.ts');
@@ -346,4 +347,25 @@ test('Metadaten: Datum und Kamera immer, GPS nur im Umkreis, Rest weg', async ()
   const d = await read(r4); assert.deepEqual([d.w, d.h], [300, 200]);
   // Vorschau ohne Metadaten
   assert.equal((await sharp(fileFor(999, 'preview', r2.file)).metadata()).exif, undefined);
+});
+
+test('Aufnahmedatum: fehlt es, wird die Upload-Zeit eingetragen – ohne das Bild neu zu berechnen', async () => {
+  const sharp = (await import('sharp')).default;
+  const exifReader = (await import('exif-reader')).default;
+  const { addJpegDate, exifLocal } = await import('../src/exif.ts');
+  const plain = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#c33' } }).jpeg().toBuffer();
+  const withCam = await sharp(plain).withExif({ IFD0: { Make: 'Apple', Model: 'iPhone 15' } }).jpeg().toBuffer();
+  const withDate = await sharp(plain).withExif({ IFD2: { DateTimeOriginal: '2026:12:20 15:00:00' } }).jpeg().toBuffer();
+  const d = new Date('2026-12-20T20:14:05Z');
+  assert.deepEqual(exifLocal(d), { date: '2026:12:20 21:14:05', offset: '+01:00' }, 'Ortszeit Berlin');
+  assert.equal(addJpegDate(withDate, d), null, 'vorhandenes Kameradatum bleibt');
+  for (const b of [plain, withCam]) {
+    const out = addJpegDate(b, d)!;
+    const m = await sharp(out).metadata();
+    const e: any = exifReader(m.exif!);
+    assert.equal(e.Photo.DateTimeOriginal.toISOString(), '2026-12-20T21:14:05.000Z');
+    assert.equal(e.Photo.OffsetTimeOriginal, '+01:00');
+    assert.deepEqual(await sharp(out).raw().toBuffer(), await sharp(b).raw().toBuffer(), 'Pixel unverändert');
+    if (b === withCam) { assert.equal(e.Image.Make, 'Apple'); assert.equal(e.Image.Model, 'iPhone 15'); }
+  }
 });
