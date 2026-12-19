@@ -1,0 +1,63 @@
+src/photos.ts
+  s_6f40dab031c5e4::t_bbb4a8d20f69c4 7,152-163,184,187-188
+  s_b91cbb8d1ea586::t_6bb7fd5e971e31 99-100
+  s_6f40dab031c5e4::t_0d2e8daa5f0d04 61-62,264-277,279-285
+  s_6f40dab031c5e4::t_ea056ca27df665 15-16,56,68,80,101
+  s_b91cbb8d1ea586::t_e67c6b73e362da 6,164-183,185-186,189,278,286
+  s_b91cbb8d1ea586::t_f404614b0adc9a 190
+web/guest/index.html
+  s_6f40dab031c5e4::t_c395930a17d930 125,130-138,305-313
+  s_6f40dab031c5e4::t_08fb0a144beec4 314
+src/server.ts
+  s_b91cbb8d1ea586::t_6bb7fd5e971e31 152,474
+  s_6f40dab031c5e4::t_bbb4a8d20f69c4 328-333,336-337,339-341
+  s_b91cbb8d1ea586::t_e67c6b73e362da 22,334-335,338,385
+  s_6f40dab031c5e4::t_0d2e8daa5f0d04 842
+src/exif.ts
+  s_6f40dab031c5e4::t_0d2e8daa5f0d04 89-171
+  s_b91cbb8d1ea586::t_e67c6b73e362da 172-184
+test/core.test.ts
+  s_6f40dab031c5e4::t_d26fd2afdcef74 12,351-370
+  s_6f40dab031c5e4::t_a50626c9935225 371
+web/admin/admin.js
+  s_b91cbb8d1ea586::t_6bb7fd5e971e31 313-314,323,383
+  s_b91cbb8d1ea586::t_e77f81b269d568 312
+web/guest/style.css
+  s_6f40dab031c5e4::t_c395930a17d930 325-326,330-344
+  s_6f40dab031c5e4::t_f6689a5153e1ca 327-329
+test/guests.e2e.ts
+  s_6f40dab031c5e4::t_f3530f453d9a9a 92-93
+  s_6f40dab031c5e4::t_e9c78a143ef58a 89-91,94-109
+  s_b91cbb8d1ea586::t_94a33ba0ca54dc 116
+  s_b91cbb8d1ea586::t_06e1b36b434ea9 110-115,117-134
+src/db.ts
+  s_b91cbb8d1ea586::t_6bb7fd5e971e31 199-200,228,245
+web/guest/app.js
+  s_b91cbb8d1ea586::t_6bb7fd5e971e31 475
+  s_6f40dab031c5e4::t_c395930a17d930 588,622,642,912-1032
+  s_6f40dab031c5e4::t_ea056ca27df665 229,429,433,455,474,476
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "512cfaef8d659f00b0abb9d8e7d3b203c6f27f47",
+  "prompts": {},
+  "sessions": {
+    "s_6f40dab031c5e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3ff8830-985e-4a29-9204-fe2b6c6bb427",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    },
+    "s_b91cbb8d1ea586": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4016db7c-c4bf-477a-9b1a-fbf80d11a324",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
