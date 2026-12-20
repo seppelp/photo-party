@@ -2,7 +2,6 @@
 // Aufgaben mit once=1 verschwinden für alle, sobald jemand sie erledigt hat. Spätere Fotos werden noch
 // angenommen, Punkte gibt es aber nur für das erste.
 import { db, now, cleanTaskText, nameKey, type EventRow, type Guest } from './db.ts';
-import { similarity } from './ocr.ts';
 
 export interface HandTask { id: number; text: string; points: number; once: number; by: string | null }
 
@@ -279,24 +278,15 @@ export function checkPersonForUpload(ev: EventRow, g: Guest, raw: string): { nam
 /* ---------- Analoge Fotoaufgaben (Karten auf den Tischen) ---------- */
 /** Gleiche Karte = gleicher Schlüssel: Groß/klein, Leer- und Satzzeichen egal; „Nr. 7“, „#07“ und „7“ sind dieselbe Karte. */
 export function cardKey(text: string): string {
-  const k = text.replace(/ß/g, 'ss').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const k = text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   const m = /^(?:nr|no|nummer|karte|aufgabe)?0*(\d+)$/.exec(k);
   return m ? m[1] || '0' : k;
 }
 /** Karte fürs Hochladen prüfen: null = leer; again = dieser Gast hat die Karte schon (Foto ja, Punkte nein). */
 export function cardForUpload(ev: EventRow, g: Guest, raw: string): { text: string; key: string; again: boolean } | null {
   const text = raw.replace(/\s+/g, ' ').trim().slice(0, 60);
-  let key = cardKey(text);
+  const key = cardKey(text);
   if (!text || !key) return null;
-  // Vorgelesener oder abgetippter Text weicht oft leicht ab („Brautigam“, fehlendes Wort): sehr ähnliche Texte = dieselbe Karte
-  if (!/^\d+$/.test(key) && key.length >= 8) {
-    const keys = (db.prepare('SELECT DISTINCT card_key AS k FROM photos WHERE event_id = ? AND card_key IS NOT NULL').all(ev.id) as any[]).map((r) => r.k as string);
-    if (!keys.includes(key)) {
-      let best = '', score = 0;
-      for (const k of keys) if (k.length >= 8) { const s = similarity(key, k); if (s > score) { score = s; best = k; } }
-      if (score >= 0.85) key = best;
-    }
-  }
   const again = !!db.prepare('SELECT 1 FROM photos WHERE event_id = ? AND guest_id = ? AND card_key = ? AND hidden = 0 LIMIT 1').get(ev.id, g.id, key);
   return { text, key, again };
 }

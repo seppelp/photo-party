@@ -306,13 +306,11 @@ function openShootDialog(file, taskId, person = null, challenge = null, card = f
   $('#shoot-card-wrap').hidden = !card;
   $('#shoot-card').required = card;
   $('#shoot-card').value = '';
-  $('#shoot-card-scan').hidden = !card || !state.settings.cardOcr;
-  ocrRun++;
-  if (card) { $('#shoot-card-hint').textContent = cardHint(); if (state.settings.cardOcr) ocrSuggest(file, false); }
+  if (card) { const p = state.settings.cardPoints ?? 1; $('#shoot-card-hint').textContent = `Trag die Nummer oder den Text von der Karte ein. ${p} ${p === 1 ? 'Punkt' : 'Punkte'} je Aufgabe, einmal pro Gast.`; }
   $('#shoot-comment').value = '';
   $('#shoot-error').textContent = '';
   d.showModal();
-  if (!(card && state.settings.cardOcr)) (r ? $('#shoot-value') : card ? $('#shoot-card') : $('#shoot-comment')).focus();
+  (r ? $('#shoot-value') : card ? $('#shoot-card') : $('#shoot-comment')).focus();
   $('#shoot-form').onsubmit = (e) => {
     e.preventDefault();
     const raw = $('#shoot-value').value.trim().replace(',', '.');
@@ -324,32 +322,6 @@ function openShootDialog(file, taskId, person = null, challenge = null, card = f
     renderHand(); renderPersons(); renderRecords(); renderChallenge();
   };
 }
-
-/* Analoge Fotoaufgaben: Text der Karte lesen lassen (eigener Server) – nur ein Vorschlag, der Gast prüft ihn */
-let ocrRun = 0;
-function cardHint() {
-  const p = state.settings.cardPoints ?? 1;
-  return `${p} ${p === 1 ? 'Punkt' : 'Punkte'} je Aufgabe, einmal pro Gast.${state.settings.cardOcr ? ' Ist die Karte nicht auf dem Foto: „Karte lesen“ tippen und nur die Karte fotografieren.' : ''} Am iPhone geht auch: lange ins Feld tippen → „Text scannen“.`;
-}
-async function ocrSuggest(file, explicit) {
-  const my = ++ocrRun, inp = $('#shoot-card'), hint = $('#shoot-card-hint'), btn = $('#shoot-card-scan');
-  hint.textContent = 'Lese die Karte …'; btn.disabled = true;
-  let text = null;
-  try {
-    const body = await prepare(file, 2400, false);
-    const r = await fetch('/api/ocr', { method: 'POST', headers: { 'X-Party': '1', 'Content-Type': 'image/jpeg' }, body });
-    if (r.ok) text = (await r.json()).text ?? null;
-  } catch { /* ohne Vorschlag weiter */ }
-  if (my !== ocrRun || !$('#shoot-dlg').open) return;
-  btn.disabled = false;
-  if (text && (explicit || !inp.value.trim())) { inp.value = text; hint.textContent = 'Von der Karte gelesen – bitte kurz prüfen.'; }
-  else hint.textContent = explicit ? 'Die Karte war nicht lesbar – bitte nah und gerade fotografieren oder eintippen.' : cardHint();
-}
-const scanInput = document.createElement('input');
-scanInput.type = 'file'; scanInput.accept = 'image/*'; scanInput.setAttribute('capture', 'environment'); scanInput.hidden = true;
-document.body.append(scanInput);
-$('#shoot-card-scan').addEventListener('click', () => scanInput.click());
-scanInput.addEventListener('change', () => { const f = scanInput.files?.[0]; scanInput.value = ''; if (f) ocrSuggest(f, true); });
 
 const taskInput = document.createElement('input');
 taskInput.type = 'file'; taskInput.accept = 'image/*'; taskInput.hidden = true;
