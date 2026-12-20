@@ -152,6 +152,7 @@ function guestSettings(ev: EventRow) {
   return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, shareFull: s.shareFull, tasksFull: s.tasksFull, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
     bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn, cardsOn: s.cardsOn, cardPoints: s.cardPoints, cardLabel: s.cardLabel,
     teamsOn: s.teamsOn && s.tables.length > 0, tables: s.teamsOn ? s.tables : [], greetingsOn: s.greetingsOn, greetingsTo: s.greetingsTo,
+    musicOn: s.musicOn && !!s.musicUrl, musicUrl: s.musicOn ? s.musicUrl : '', musicText: s.musicText,
     keepGps: s.keepGps && s.venueLat !== null };
 }
 const photoView = (p: any, g: Guest | null) => ({

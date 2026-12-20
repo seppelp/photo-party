@@ -348,3 +348,7 @@ dialog.busy { pointer-events: none; opacity: .7; }
 .team-list { max-height: 60dvh; overflow-y: auto; }
 .team-list .list-row.current { font-weight: 650; }
 .team-list .row-hint .i { color: var(--accent-text); }
+
+/* Reiter „Musik“ */
+.music-go { margin-top: var(--sp-4); }
+.music-hint { margin-top: var(--sp-3); text-align: center; }

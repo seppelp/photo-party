@@ -224,6 +224,9 @@ export interface Settings {
   tables: string[];            // Tischnamen für die Tisch-Teams
   greetingsOn: boolean;        // Grüße an die Gastgeber
   greetingsTo: string;         // an wen („das Brautpaar“, „Oma Erna“ …)
+  musicOn: boolean;            // Reiter „Musik“: Link zu einer Musikwunsch-Seite (z. B. musikwunschapp.de)
+  musicUrl: string;            // https-Link; Einbetten verbieten solche Seiten meist, daher Knopf zum Öffnen
+  musicText: string;           // kurzer Text über dem Knopf
   keepGps: boolean;            // Aufnahmeort behalten – nur bei Fotos im Umkreis der Location
   venueLat: number | null;     // Location (aus Google Maps kopiert)
   venueLon: number | null;
@@ -233,6 +236,7 @@ export const DEFAULT_SETTINGS: Settings = {
   visibility: 'all', premoderate: false, guestDownload: true, shareFull: true, tasksFull: false, handSize: 4, guestTasks: true, leaderboard: true,
   maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo', personTasks: 2, personPoints: 1, goneReports: 3,
   bingoOn: true, recordsOn: true, personsOn: true, challengesOn: true, cardsOn: false, cardPoints: 1, cardLabel: 'Aufgabe von der Karte', teamsOn: false, tables: [], greetingsOn: true, greetingsTo: 'das Brautpaar',
+  musicOn: false, musicUrl: '', musicText: 'Welches Lied darf heute nicht fehlen? Wünsch es dir beim DJ.',
   keepGps: false, venueLat: null, venueLon: null,
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -247,7 +251,7 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   const out = { ...base };
   if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
   if (s?.startTab === 'bingo' || s?.startTab === 'share') out.startTab = s.startTab;
-  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'cardsOn', 'teamsOn', 'greetingsOn', 'keepGps'] as const)
+  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'cardsOn', 'teamsOn', 'greetingsOn', 'musicOn', 'keepGps'] as const)
     if (typeof s?.[k] === 'boolean') out[k] = s[k];
   if (Array.isArray(s?.tables)) {
     const seen = new Set<string>();
@@ -260,6 +264,12 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   } else if (typeof s?.venueLat === 'number' && typeof s?.venueLon === 'number' && Math.abs(s.venueLat) <= 90 && Math.abs(s.venueLon) <= 180) {
     out.venueLat = s.venueLat; out.venueLon = s.venueLon;
   }
+  if (typeof s?.musicUrl === 'string') {
+    const u = s.musicUrl.trim();
+    if (u === '') out.musicUrl = '';
+    else try { const x = new URL(u); if (x.protocol === 'https:' && !x.username && !x.password && u.length <= 300) out.musicUrl = x.href; } catch { /* ungültig: alter Wert bleibt */ }
+  }
+  if (typeof s?.musicText === 'string') out.musicText = s.musicText.replace(/\s+/g, ' ').trim().slice(0, 200) || DEFAULT_SETTINGS.musicText;
   if (typeof s?.greetingsTo === 'string') out.greetingsTo = s.greetingsTo.replace(/\s+/g, ' ').trim().slice(0, 60) || DEFAULT_SETTINGS.greetingsTo;
   if (typeof s?.boxGalleryUrl === 'string') {
     const u = s.boxGalleryUrl.trim();

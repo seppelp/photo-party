@@ -121,6 +121,8 @@ function startApp() {
   $('#greet-btn').hidden = $('#greet-menu').hidden = !S.greetingsOn;
   $('.greet-cta-title').textContent = `Gruß an ${S.greetingsTo}`;
   $('#team-btn').hidden = !S.teamsOn;
+  $('#nav-music').hidden = !S.musicOn;
+  if (S.musicOn) { $('#music-go').href = S.musicUrl; $('#music-text').textContent = S.musicText; }
   $('#rank-seg').hidden = !S.teamsOn;
   renderMe();
   if (state.justLoggedIn && !state.me.avatar) setTimeout(openSelfie, 400);
@@ -135,7 +137,7 @@ function startApp() {
   const home = state.settings.startTab === 'share' || !games ? 'share' : 'bingo';
   if (home === 'share') $('.bottomnav').prepend($('.bottomnav [data-tab="share"]'));
   const start = location.hash.slice(1);
-  showTab(['share', 'gallery', ...(games ? ['bingo'] : []), ...(games && S.leaderboard ? ['ranking'] : [])].includes(start) ? start : home);
+  showTab(['share', 'gallery', ...(games ? ['bingo'] : []), ...(games && S.leaderboard ? ['ranking'] : []), ...(S.musicOn ? ['music'] : [])].includes(start) ? start : home);
   loadHand();
   connectStream();
   restoreQueue();

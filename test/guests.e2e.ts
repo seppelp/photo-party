@@ -194,3 +194,20 @@ test('Analoge Fotoaufgaben: Karte eintragen, je Gast und Karte einmal Punkte, au
   const shared = (db.prepare("SELECT COUNT(*) AS n FROM photos WHERE event_id = ? AND card IS NULL").get(ev.id) as any).n;
   assert.equal(shared, 1, 'nur das Foto bei ausgeschaltetem Schalter zählt als geteilt');
 });
+
+test('Musikwünsche: Reiter nur mit https-Link, Link und Text kommen bei Gästen an', async () => {
+  const { updateEvent, cleanSettings } = await import('../src/db.ts');
+  const ev = createEvent({ slug: 'musik', title: 'Musik', password: 'probe' }) as any;
+  const host = 'musik.gaeste.test';
+  const g = await call(host, 'POST', '/api/login', { password: 'probe', name: 'Dora' });
+  const settings = async () => (await call(host, 'GET', '/api/event', undefined, g.cookie)).data.settings;
+  assert.equal((await settings()).musicOn, false, 'Standard aus');
+  updateEvent(ev.id, { settings: { musicOn: true } });
+  assert.equal((await settings()).musicOn, false, 'ohne Link kein Reiter');
+  updateEvent(ev.id, { settings: { musicOn: true, musicUrl: ' https://musikwunschapp.de/login/3230 ', musicText: 'Dein Lied!' } });
+  const s = await settings();
+  assert.equal(s.musicOn, true); assert.equal(s.musicUrl, 'https://musikwunschapp.de/login/3230'); assert.equal(s.musicText, 'Dein Lied!');
+  for (const bad of ['javascript:alert(1)', 'http://example.com/', 'https://user:pw@example.com/'])
+    assert.equal(cleanSettings({ musicUrl: bad }).musicUrl, '', bad);
+  assert.equal(cleanSettings({ musicUrl: '' }, cleanSettings({ musicUrl: 'https://a.example/' })).musicUrl, '', 'leeren geht');
+});

@@ -341,6 +341,9 @@ function renderSettings() {
           <small class="muted">Nur nötig, wenn Tisch-Teams an sind. Umbenennen trennt bereits gewählte Tische.</small></label>
         ${chk('greetingsOn', 'Grüße', 'Gäste schreiben einen Gruß (gern mit Foto) – läuft in der Diashow und wird zum Gästebuch.')}
         <label>Grüße an …<input name="greetingsTo" maxlength="60" value="${esc(s.greetingsTo ?? 'das Brautpaar')}" placeholder="das Brautpaar"><small class="muted">z. B. „das Brautpaar“, „Oma Erna“, „das Geburtstagskind“.</small></label>
+        ${chk('musicOn', 'Musikwünsche', 'Eigener Reiter „Musik“ unten im Menü mit einem Knopf zur Musikwunsch-Seite (z. B. vom DJ).')}
+        <label>Link zur Musikwunsch-Seite<input name="musicUrl" type="url" value="${esc(s.musicUrl ?? '')}" placeholder="https://musikwunschapp.de/login/1234"><small class="muted">Wird in einem eigenen Fenster geöffnet – solche Seiten lassen sich nicht in die App einbetten.</small></label>
+        <label>Text im Reiter<input name="musicText" maxlength="200" value="${esc(s.musicText ?? '')}"></label>
       </fieldset>
       <fieldset><legend>Foto-Aufgaben</legend>
         ${chk('guestTasks', 'Gäste dürfen eigene Aufgaben anlegen', 'Landen sofort im Pool; du kannst sie unter „Aufgaben“ ausblenden.')}
@@ -392,6 +395,7 @@ function renderSettings() {
         bingoOn: f.bingoOn.checked, recordsOn: f.recordsOn.checked, personsOn: f.personsOn.checked, challengesOn: f.challengesOn.checked,
         cardsOn: f.cardsOn.checked, cardPoints: Number(f.cardPoints.value), cardLabel: f.cardLabel.value,
         teamsOn: f.teamsOn.checked, tables: f.tables.value.split('\n').map((x) => x.trim()).filter(Boolean), greetingsOn: f.greetingsOn.checked, greetingsTo: f.greetingsTo.value,
+        musicOn: f.musicOn.checked, musicUrl: f.musicUrl.value.trim(), musicText: f.musicText.value,
       },
     };
     try { S.current = await api(`/api/admin/events/${ev.id}`, { method: 'PUT', json: body }); await loadEvents(); renderEvent(); toast('Gespeichert ✓'); }
