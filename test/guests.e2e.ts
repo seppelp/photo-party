@@ -141,10 +141,10 @@ test('Analoge Fotoaufgaben: Karte eintragen, je Gast und Karte einmal Punkte, au
   const host = 'karten.gaeste.test';
   const a = createGuest(ev.id, 'Anna'), b = createGuest(ev.id, 'Ben');
   let n = 0;
-  const up = async (g: any, card: string) => {
+  const up = async (g: any, card: string | null) => {
     const img = await sharp({ create: { width: 400, height: 300, channels: 3, background: { r: (n * 37) % 256, g: (n * 91) % 256, b: n++ % 256 } } }).jpeg().toBuffer();
     return new Promise<any>((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port, path: '/api/upload', method: 'POST', headers: { Host: host, 'X-Party': '1', Cookie: `pf_g=${g.token}`, 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'X-Hash': `${n}`.padStart(64, 'c'), 'X-Card': encodeURIComponent(card) } }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port, path: '/api/upload', method: 'POST', headers: { Host: host, 'X-Party': '1', Cookie: `pf_g=${g.token}`, 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'X-Hash': `${n}`.padStart(64, 'c'), ...(card === null ? { 'X-Kind': 'card' } : { 'X-Card': encodeURIComponent(card) }) } }, (res) => {
         const c: Buffer[] = []; res.on('data', (d) => c.push(d)); res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(Buffer.concat(c).toString() || 'null') }));
       });
       req.on('error', reject); req.end(img);
@@ -172,6 +172,14 @@ test('Analoge Fotoaufgaben: Karte eintragen, je Gast und Karte einmal Punkte, au
   assert.equal(pts(b), 3, 'andere Gäste bekommen für dieselbe Karte ihre eigenen Punkte');
   assert.deepEqual(leaderboard(eventById(ev.id)!).map((x: any) => [x.name, x.points, x.tasks]), [['Anna', 6, 2], ['Ben', 3, 1]]);
 
+  // Ohne Text: Foto bei den Aufgaben, aber keine Punkte
+  const blank = await up(b, null);
+  assert.equal(blank.status, 201); assert.equal(blank.data.photo.card, ''); assert.equal(pts(b), 3);
+  assert.equal((db.prepare('SELECT card_key FROM photos WHERE id = ?').get(blank.data.id) as any).card_key, null);
+  const { kindCounts } = await import('../src/photos.ts');
+  const kc = kindCounts(eventById(ev.id)!, b.guest) as any;
+  assert.equal(kc.bingo, 5, 'alle Kartenfotos zählen als Aufgaben-Fotos'); assert.equal(kc.shared, 1);
+  db.prepare('DELETE FROM photos WHERE id = ?').run(blank.data.id);
   // Ausblenden: Punkte fallen weg, solange kein anderes sichtbares Foto dieselbe Karte belegt
   db.prepare('UPDATE photos SET hidden = 1 WHERE id IN (?, ?)').run(r1.data.id, r2.data.id);
   assert.equal(pts(a), 3);

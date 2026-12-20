@@ -459,16 +459,17 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
       if (r.again) notice = `Mit ${r.name} gibt es schon ein gemeinsames Foto – dieses ist in der Galerie, Punkte gibt es je Paar aber nur einmal.`;
     }
   }
-  let card: { text: string; key: string } | null = null;
+  // Analoge Fotoaufgabe: Text der Karte freiwillig; ohne Text landet das Foto bei den Aufgaben, bringt aber keine Punkte
+  let card: { text: string; key: string | null } | null = null;
   let rawCard = '';
   try { rawCard = decodeURIComponent(String(req.headers['x-card'] ?? '')); } catch { /* ungültig kodiert */ }
-  if (g && !t && !ch && !person && rawCard.trim()) {
-    const c = ev.settings.cardsOn ? cardForUpload(ev, g, rawCard) : null;
+  if (g && !t && !ch && !person && (rawCard.trim() || req.headers['x-kind'] === 'card')) {
+    const c = ev.settings.cardsOn && rawCard.trim() ? cardForUpload(ev, g, rawCard) : null;
     if (!ev.settings.cardsOn) notice = 'Aufgaben von der Karte sind gerade ausgeschaltet – dein Foto ist trotzdem in der Galerie.';
     else if (c) {
       card = { text: c.text, key: c.key };
       if (c.again) notice = `„${c.text}“ hast du schon – dieses Foto ist in der Galerie, Punkte gibt es je Aufgabe aber nur einmal.`;
-    }
+    } else card = { text: '', key: null };
   }
   if (g && t) {
     const r = checkTaskForUpload(ev, g, t);

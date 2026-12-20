@@ -330,7 +330,7 @@ function renderSettings() {
         ${chk('recordsOn', 'Rekord-Jagd', 'Ältester Gast, weiteste Anreise … – der beste Wert holt die Punkte.')}
         ${chk('personsOn', '„Foto mit …“', 'Namen anderer Gäste, je Paar einmal Punkte für beide.')}
         ${chk('challengesOn', 'Blitz-Challenges', 'Du startest live eine Aufgabe für alle, mit Countdown und Bonuspunkten (unter „Aufgaben“).')}
-        ${chk('cardsOn', 'Analoge Fotoaufgaben', 'Für Aufgaben auf Karten am Tisch: Gäste laden das Foto hoch und tragen ein, welche Karte es ist. Je Karte und Gast einmal Punkte.')}
+        ${chk('cardsOn', 'Analoge Fotoaufgaben', 'Für Aufgaben auf Karten am Tisch: Gäste laden das Foto hoch und können dazuschreiben, welche Karte es ist – nur dann gibt es Punkte (je Karte und Gast einmal).')}
         <div class="form-grid">
           <label>Punkte je Karte<input type="number" name="cardPoints" min="1" max="20" value="${s.cardPoints ?? 1}"></label>
           <label>Beschriftung des Knopfs<input name="cardLabel" maxlength="40" value="${esc(s.cardLabel ?? 'Aufgabe von der Karte')}" placeholder="Aufgabe von der Karte"></label>
@@ -491,7 +491,7 @@ async function loadPhotos(reset) {
 const modTile = (p) => `<div class="mod ${p.hidden ? 'is-hidden' : ''} ${!p.approved && !p.hidden ? 'is-pending' : ''}" data-id="${p.id}">
   <img src="/admin-img/${S.current.id}/thumb/${p.file}.webp" loading="lazy" alt="" data-full="/admin-img/${S.current.id}/preview/${p.file}.webp">
   ${p.hidden ? '<span class="mod-flag">Ausgeblendet</span>' : !p.approved ? '<span class="mod-flag">Wartet auf Freigabe</span>' : ''}
-  <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `${p.record ? '🏆' : '🎯'} ${esc(p.task)}${p.record && p.value !== null ? ` · ${esc(String(p.value).replace('.', ','))} ${esc(p.unit ?? '')}` : ''}` : p.person ? `👥 mit ${esc(p.person)}` : p.card ? `📇 ${esc(p.card)}` : timeAgo(p.created_at)}</span>
+  <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `${p.record ? '🏆' : '🎯'} ${esc(p.task)}${p.record && p.value !== null ? ` · ${esc(String(p.value).replace('.', ','))} ${esc(p.unit ?? '')}` : ''}` : p.person ? `👥 mit ${esc(p.person)}` : p.card != null ? `📇 ${esc(p.card || 'Fotoaufgabe')}` : timeAgo(p.created_at)}</span>
     ${p.comment ? `<span class="mod-comment" title="${esc(p.comment)}">${icon('message')}${esc(p.comment)}</span>` : ''}</div>
   <div class="btns">
     ${!p.approved ? `<button data-a="approve" title="Freigeben" aria-label="Freigeben">${icon('check')}Freigeben</button>` : ''}

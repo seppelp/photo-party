@@ -77,7 +77,7 @@ export function removeFiles(eventId: number, file: string): void {
   for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
 }
 
-export interface PhotoInput { full?: boolean; guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; card?: { text: string; key: string } | null; oriented?: boolean }
+export interface PhotoInput { full?: boolean; guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; card?: { text: string; key: string | null } | null; oriented?: boolean }
 
 /** Kommentar eines Gastes: Steuerzeichen raus, Leerraum zusammenfassen, max. 280 Zeichen; leer = null. */
 export const COMMENT_MAX = 280;

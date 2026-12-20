@@ -228,7 +228,7 @@ $('#challenge-banner').addEventListener('click', (e) => {
 });
 
 /* ---------- „Foto mit …“: Namen anderer Gäste ---------- */
-const isGame = (q) => !!(q.taskId || q.person || q.challenge || q.card);
+const isGame = (q) => !!(q.taskId || q.person || q.challenge || q.card != null);
 const FULL_EDGE = 8000;   // „Teilen“: volle Auflösung (Handyfotos haben meist 4000–6000 px)
 function renderPersons() {
   const on = !!state.settings.personsOn;
@@ -304,20 +304,20 @@ function openShootDialog(file, taskId, person = null, challenge = null, card = f
     $('#shoot-record-hint').textContent = r.best ? `Aktuell: ${fmtVal(r.best.value, r.unit)} (${r.best.guest})` : 'Noch kein Rekord eingetragen.';
   }
   $('#shoot-card-wrap').hidden = !card;
-  $('#shoot-card').required = card;
+  $('#shoot-card').required = false;
   $('#shoot-card').value = '';
-  if (card) { const p = state.settings.cardPoints ?? 1; $('#shoot-card-hint').textContent = `Trag die Nummer oder den Text von der Karte ein. ${p} ${p === 1 ? 'Punkt' : 'Punkte'} je Aufgabe, einmal pro Gast.`; }
+  if (card) { const p = state.settings.cardPoints ?? 1; $('#shoot-card-hint').textContent = `Mit Aufgabe gibt es ${p} ${p === 1 ? 'Punkt' : 'Punkte'} (je Karte einmal). Ohne landet das Foto einfach bei den Aufgaben.`; }
   $('#shoot-comment').value = '';
   $('#shoot-error').textContent = '';
   d.showModal();
-  (r ? $('#shoot-value') : card ? $('#shoot-card') : $('#shoot-comment')).focus();
+  if (card) document.activeElement?.blur();   // bei Karten keine Tastatur aufdrängen (showModal setzt sonst den Cursor ins Feld)
+  else (r ? $('#shoot-value') : $('#shoot-comment')).focus();
   $('#shoot-form').onsubmit = (e) => {
     e.preventDefault();
     const raw = $('#shoot-value').value.trim().replace(',', '.');
     if (r && (raw === '' || !Number.isFinite(Number(raw)))) { $('#shoot-error').textContent = 'Bitte gib eine Zahl an.'; return; }
     const cardText = card ? $('#shoot-card').value.replace(/\s+/g, ' ').trim() : '';
-    if (card && !cardText) { $('#shoot-error').textContent = 'Bitte trag ein, welche Aufgabe von der Karte das ist.'; return; }
-    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person, challenge: challenge ? { id: challenge.id, text: challenge.text, points: challenge.points } : null, card: cardText || null });
+    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person, challenge: challenge ? { id: challenge.id, text: challenge.text, points: challenge.points } : null, card: card ? cardText : null });
     d.close();
     renderHand(); renderPersons(); renderRecords(); renderChallenge();
   };
@@ -471,7 +471,7 @@ function send(item) {
     if (item.taskId) x.setRequestHeader('X-Task', String(item.taskId));
     else if (item.challenge) x.setRequestHeader('X-Challenge', String(item.challenge.id));
     else if (item.person) x.setRequestHeader('X-Person', encodeURIComponent(item.person.name));
-    else if (item.card) x.setRequestHeader('X-Card', encodeURIComponent(item.card));
+    else if (item.card != null) { x.setRequestHeader('X-Kind', 'card'); if (item.card) x.setRequestHeader('X-Card', encodeURIComponent(item.card)); }
     if (item.comment) x.setRequestHeader('X-Comment', encodeURIComponent(item.comment));
     if (item.value !== null && item.value !== undefined) x.setRequestHeader('X-Value', String(item.value));
     x.timeout = 15 * 60 * 1000;
@@ -524,9 +524,9 @@ function succeed(item, data) {
   } else if (item.challenge) {
     if (!data?.notice && !data?.pending) toast(`⚡ Dabei! +${item.challenge.points} Bonuspunkte (einmal je Challenge)`);
     setTimeout(loadHand, 300);
-  } else if (item.card) {
+  } else if (item.card != null) {
     const pts = state.settings.cardPoints ?? 1;
-    if (!data?.notice && !data?.pending) toast(`📇 Geschafft! +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'} 🎉`);
+    if (!data?.notice && !data?.pending) toast(item.card ? `📇 Geschafft! +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'} 🎉` : '📇 Hochgeladen! Punkte gibt es, wenn du die Aufgabe dazuschreibst.');
     setTimeout(loadHand, 300);
   } else if (item.person) {
     const pts = state.settings.personPoints ?? 1;
@@ -652,7 +652,7 @@ function openLightbox(i) {
   $('.lb-img').src = `/img/preview/${p.file}.webp`;
   $('.lb-guest').textContent = p.guest;
   $('.lb-time').textContent = timeAgo(p.at);
-  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : p.challenge ? `⚡ ${p.challenge}` : p.card ? `📇 ${p.card}` : '';
+  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : p.challenge ? `⚡ ${p.challenge}` : p.card != null ? `📇 ${p.card || 'Fotoaufgabe'}` : '';
   $('.lb-comment').textContent = p.comment ?? '';
   $('.lb-edit').hidden = !p.mine;
   $('.lb-edit span').textContent = p.comment ? 'Kommentar' : 'Kommentieren';
