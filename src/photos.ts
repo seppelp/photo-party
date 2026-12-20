@@ -77,7 +77,7 @@ export function removeFiles(eventId: number, file: string): void {
   for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
 }
 
-export interface PhotoInput { full?: boolean; guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; oriented?: boolean }
+export interface PhotoInput { full?: boolean; guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; card?: { text: string; key: string } | null; oriented?: boolean }
 
 /** Kommentar eines Gastes: Steuerzeichen raus, Leerraum zusammenfassen, max. 280 Zeichen; leer = null. */
 export const COMMENT_MAX = 280;
@@ -101,10 +101,10 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
   const r = await renderImage(buf, ev.id, full ? FULL_EDGE : s.maxEdge, inp.taskId || inp.person || inp.challengeId || inp.source === 'box' ? 1 : 0, { oriented: inp.oriented, venue, uploadedAt: new Date(), quality: full ? 92 : 88 });
   const approved = inp.source === 'guest' && ev.settings.premoderate ? 0 : 1;
   try {
-    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin, comment, value, person, person_key, person_guest_id, pair_key, challenge_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    const res = db.prepare(`INSERT INTO photos (event_id, guest_id, source, task_id, file, width, height, bytes, taken_at, created_at, approved, hash, origin, comment, value, person, person_key, person_guest_id, pair_key, challenge_id, card, card_key)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       ev.id, inp.guest?.id ?? null, inp.source, inp.taskId, r.file, r.width, r.height, r.bytes, inp.takenAt, now(), approved, inp.hash, inp.origin ?? null,
-      inp.comment ?? null, inp.value ?? null, inp.person?.name ?? null, inp.person?.key ?? null, inp.person?.guestId ?? null, inp.person?.pairKey ?? null, inp.challengeId ?? null);
+      inp.comment ?? null, inp.value ?? null, inp.person?.name ?? null, inp.person?.key ?? null, inp.person?.guestId ?? null, inp.person?.pairKey ?? null, inp.challengeId ?? null, inp.card?.text ?? null, inp.card?.key ?? null);
     return { id: Number(res.lastInsertRowid), duplicate: false };
   } catch (e: any) {
     removeFiles(ev.id, r.file);
@@ -116,7 +116,7 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
 }
 
 const SELECT = `SELECT p.id, p.file, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
-  p.comment, p.value, p.task_id, p.person, ch.text AS challenge, COALESCE(g.name, p.guest_name) AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
+  p.comment, p.value, p.task_id, p.person, p.card, ch.text AS challenge, COALESCE(g.name, p.guest_name) AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
   FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN challenges ch ON ch.id = p.challenge_id`;
 
 export function photoById(eventId: number, id: number): any {
@@ -190,16 +190,16 @@ export function downloadName(p: { id: number; local: string; guest?: string | nu
 
 /** Filter nach Herkunft: Bingo = Gäste-Foto mit Aufgabe, Geteilt = Gäste-Foto ohne Aufgabe, Fotobox. */
 function kindWhere(kind: string): string[] {
-  if (kind === 'bingo') return ["p.source = 'guest'", '(p.task_id IS NOT NULL OR p.person IS NOT NULL OR p.challenge_id IS NOT NULL)'];
-  if (kind === 'shared') return ["p.source = 'guest'", 'p.task_id IS NULL', 'p.person IS NULL', 'p.challenge_id IS NULL'];
+  if (kind === 'bingo') return ["p.source = 'guest'", '(p.task_id IS NOT NULL OR p.person IS NOT NULL OR p.challenge_id IS NOT NULL OR p.card IS NOT NULL)'];
+  if (kind === 'shared') return ["p.source = 'guest'", 'p.task_id IS NULL', 'p.person IS NULL', 'p.challenge_id IS NULL', 'p.card IS NULL'];
   if (kind === 'box') return ["p.source = 'box'"];
   return [];
 }
 export function kindCounts(ev: EventRow, g: Guest) {
   const own = ev.settings.visibility === 'own';
   return db.prepare(`SELECT
-      SUM(CASE WHEN source = 'guest' AND (task_id IS NOT NULL OR person IS NOT NULL OR challenge_id IS NOT NULL) THEN 1 ELSE 0 END) AS bingo,
-      SUM(CASE WHEN source = 'guest' AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL THEN 1 ELSE 0 END) AS shared,
+      SUM(CASE WHEN source = 'guest' AND (task_id IS NOT NULL OR person IS NOT NULL OR challenge_id IS NOT NULL OR card IS NOT NULL) THEN 1 ELSE 0 END) AS bingo,
+      SUM(CASE WHEN source = 'guest' AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL AND card IS NULL THEN 1 ELSE 0 END) AS shared,
       SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box,
       SUM(CASE WHEN guest_id = ? THEN 1 ELSE 0 END) AS mine
     FROM photos WHERE event_id = ? AND hidden = 0 AND (approved = 1 OR guest_id = ?)

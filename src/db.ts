@@ -156,6 +156,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS guest_tokens (
   token_hash TEXT PRIMARY KEY, guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE, created_at TEXT NOT NULL);`);
 // Name bleibt an Fotos und Grüßen stehen, wenn der Gast gelöscht wird
 if (!colsOf('photos').includes('guest_name')) db.exec('ALTER TABLE photos ADD COLUMN guest_name TEXT');
+// Analoge Fotoaufgaben (Karten auf dem Tisch): Text bzw. Nummer der Karte; card_key = vereinheitlicht, je Gast einmal Punkte
+if (!colsOf('photos').includes('card')) { db.exec('ALTER TABLE photos ADD COLUMN card TEXT'); db.exec('ALTER TABLE photos ADD COLUMN card_key TEXT'); }
 // Diashow-Zugang ohne Namen: geheimer Link je Feier (nur lesen)
 if (!colsOf('events').includes('show_token')) {
   db.exec('ALTER TABLE events ADD COLUMN show_token TEXT');
@@ -215,6 +217,9 @@ export interface Settings {
   recordsOn: boolean;          // Rekord-Jagd
   personsOn: boolean;          // „Foto mit …“
   challengesOn: boolean;       // Blitz-Challenges
+  cardsOn: boolean;            // Analoge Fotoaufgaben (Karten auf den Tischen) hochladen
+  cardPoints: number;          // Punkte je Karte – je Gast und Karte einmal
+  cardLabel: string;           // Beschriftung des Knopfs
   teamsOn: boolean;            // Tisch-Teams
   tables: string[];            // Tischnamen für die Tisch-Teams
   greetingsOn: boolean;        // Grüße an die Gastgeber
@@ -227,7 +232,7 @@ export const DEFAULT_THEME: Theme = { primary: '#7a5c4f', accent: '#c9a27e', bg:
 export const DEFAULT_SETTINGS: Settings = {
   visibility: 'all', premoderate: false, guestDownload: true, shareFull: true, tasksFull: false, handSize: 4, guestTasks: true, leaderboard: true,
   maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo', personTasks: 2, personPoints: 1, goneReports: 3,
-  bingoOn: true, recordsOn: true, personsOn: true, challengesOn: true, teamsOn: false, tables: [], greetingsOn: true, greetingsTo: 'das Brautpaar',
+  bingoOn: true, recordsOn: true, personsOn: true, challengesOn: true, cardsOn: false, cardPoints: 1, cardLabel: 'Aufgabe von der Karte', teamsOn: false, tables: [], greetingsOn: true, greetingsTo: 'das Brautpaar',
   keepGps: false, venueLat: null, venueLon: null,
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -242,7 +247,7 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   const out = { ...base };
   if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
   if (s?.startTab === 'bingo' || s?.startTab === 'share') out.startTab = s.startTab;
-  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'teamsOn', 'greetingsOn', 'keepGps'] as const)
+  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'cardsOn', 'teamsOn', 'greetingsOn', 'keepGps'] as const)
     if (typeof s?.[k] === 'boolean') out[k] = s[k];
   if (Array.isArray(s?.tables)) {
     const seen = new Set<string>();
@@ -263,6 +268,8 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   if (Number.isInteger(s?.handSize)) out.handSize = Math.min(6, Math.max(1, s.handSize));
   if (Number.isInteger(s?.personTasks)) out.personTasks = Math.min(6, Math.max(0, s.personTasks));
   if (Number.isInteger(s?.personPoints)) out.personPoints = Math.min(10, Math.max(1, s.personPoints));
+  if (Number.isInteger(s?.cardPoints)) out.cardPoints = Math.min(20, Math.max(1, s.cardPoints));
+  if (typeof s?.cardLabel === 'string') out.cardLabel = s.cardLabel.replace(/\s+/g, ' ').trim().slice(0, 40) || DEFAULT_SETTINGS.cardLabel;
   if (Number.isInteger(s?.goneReports)) out.goneReports = Math.min(20, Math.max(1, s.goneReports));
   if (Number.isInteger(s?.maxEdge)) out.maxEdge = Math.min(8000, Math.max(1024, s.maxEdge));
   if (Number.isInteger(s?.slideshowSeconds)) out.slideshowSeconds = Math.min(60, Math.max(3, s.slideshowSeconds));

@@ -15,7 +15,7 @@ import {
   db, now, seedLibrary, upgradeRecords, taskKind, eventBySlug, eventById, listEvents, createEvent, updateEvent, deleteEvent, setCover, rotateBoxToken, eventDir,
   boxGalleryAllowed, BOX_GALLERY_HOSTS, createGuest, guestByToken, renameGuest, cleanName, listGuests, setGuestBlocked, listPools, createPool, deletePool,
   addLibraryTask, updateLibraryTask, deleteLibraryTask, importPool, cleanTaskText, type EventRow, type Guest, startDbSnapshots, nameKey, cleanTeam, setGuestTeam } from './db.ts';
-import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest, personHand, checkPersonForUpload, reportGone, goneState, clearGone, teamLeaderboard } from './bingo.ts';
+import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestStats, records, recordBest, personHand, checkPersonForUpload, reportGone, goneState, clearGone, teamLeaderboard, cardForUpload } from './bingo.ts';
 import { challengeForGuest, challengeForUpload, startChallenge, endChallenge, listChallenges, activeChallenge, addGreeting, ownGreetings, publicGreetings, adminGreetings, greetingById, setGreetingFlags, deleteGreeting, greetingView } from './extras.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
@@ -150,13 +150,13 @@ function guestSettings(ev: EventRow) {
   const s = ev.settings;
   const closed = !!s.uploadUntil && new Date().toISOString().slice(0, 10) > s.uploadUntil;
   return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, shareFull: s.shareFull, tasksFull: s.tasksFull, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
-    bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn,
+    bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn, cardsOn: s.cardsOn, cardPoints: s.cardPoints, cardLabel: s.cardLabel,
     teamsOn: s.teamsOn && s.tables.length > 0, tables: s.teamsOn ? s.tables : [], greetingsOn: s.greetingsOn, greetingsTo: s.greetingsTo,
     keepGps: s.keepGps && s.venueLat !== null };
 }
 const photoView = (p: any, g: Guest | null) => ({
   id: p.id, file: p.file, w: p.width, h: p.height, source: p.source, guest: p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast',
-  task: p.task ?? null, points: p.points ?? null, at: p.taken_at || p.created_at, mine: !!g && p.guest_id === g.id, pending: !p.approved,
+  task: p.task ?? null, card: p.card ?? null, points: p.points ?? null, at: p.taken_at || p.created_at, mine: !!g && p.guest_id === g.id, pending: !p.approved,
   comment: p.comment ?? null, person: p.person ?? null, challenge: p.challenge ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
 });
 /** Zahl wie „94“ oder „2,5“ samt Einheit. */
@@ -459,6 +459,17 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
       if (r.again) notice = `Mit ${r.name} gibt es schon ein gemeinsames Foto – dieses ist in der Galerie, Punkte gibt es je Paar aber nur einmal.`;
     }
   }
+  let card: { text: string; key: string } | null = null;
+  let rawCard = '';
+  try { rawCard = decodeURIComponent(String(req.headers['x-card'] ?? '')); } catch { /* ungültig kodiert */ }
+  if (g && !t && !ch && !person && rawCard.trim()) {
+    const c = ev.settings.cardsOn ? cardForUpload(ev, g, rawCard) : null;
+    if (!ev.settings.cardsOn) notice = 'Aufgaben von der Karte sind gerade ausgeschaltet – dein Foto ist trotzdem in der Galerie.';
+    else if (c) {
+      card = { text: c.text, key: c.key };
+      if (c.again) notice = `„${c.text}“ hast du schon – dieses Foto ist in der Galerie, Punkte gibt es je Aufgabe aber nur einmal.`;
+    }
+  }
   if (g && t) {
     const r = checkTaskForUpload(ev, g, t);
     if (typeof r === 'string') notice = r;
@@ -471,7 +482,7 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     }
   }
   let saved;
-  try { saved = await savePhoto(ev, buf, { full: (taskId || person || challengeId ? ev.settings.tasksFull : ev.settings.shareFull) && req.headers['x-full'] === '1', guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person, challengeId, oriented: req.headers['x-oriented'] === '1' }); }
+  try { saved = await savePhoto(ev, buf, { full: (taskId || person || challengeId || card ? ev.settings.tasksFull : ev.settings.shareFull) && req.headers['x-full'] === '1', guest: g, source: g ? 'guest' : 'box', taskId, hash, takenAt: taken, comment, value: rec ? value : null, person, challengeId, card, oriented: req.headers['x-oriented'] === '1' }); }
   catch (e) { console.error('Bild nicht lesbar:', (e as Error).message); return err(req, res, 422, 'Dieses Bild konnte nicht gelesen werden'); }
   if (saved.duplicate) {
     // Dasselbe Bild nochmal, jetzt aber für eine Aufgabe: Aufgabe nachtragen, wenn das Bild noch keine hat
@@ -481,6 +492,9 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
     } else if (g && challengeId) {
       const r = db.prepare('UPDATE photos SET challenge_id = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL').run(challengeId, saved.id, g.id);
       if (r.changes) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }
+    } else if (g && card) {
+      const r = db.prepare('UPDATE photos SET card = ?, card_key = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL AND card IS NULL').run(card.text, card.key, saved.id, g.id);
+      if (r.changes) broadcast(ev.id, 'leaderboard');
     } else if (g && person) {
       const r = db.prepare('UPDATE photos SET person = ?, person_key = ?, person_guest_id = ?, pair_key = ? WHERE id = ? AND guest_id = ? AND task_id IS NULL AND person IS NULL').run(person.name, person.key, person.guestId, person.pairKey, saved.id, g.id);
       if (r.changes) { broadcast(ev.id, 'leaderboard'); broadcast(ev.id, 'tasks'); }

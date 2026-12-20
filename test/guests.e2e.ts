@@ -132,3 +132,53 @@ test('Volle Auflösung: Schalter für Teilen und Aufgaben getrennt je Feier', as
   const s2 = await up({ 'X-Full': '1' }); assert.equal(width(s2.data.id), 3000);
   const t2 = await up({ 'X-Full': '1', 'X-Task': String(task) }); assert.equal(width(t2.data.id), 5000);
 });
+
+test('Analoge Fotoaufgaben: Karte eintragen, je Gast und Karte einmal Punkte, ausgeblendet zählt nicht, Schalter aus = nur Galerie', async () => {
+  const sharp = (await import('sharp')).default;
+  const { updateEvent, eventById } = await import('../src/db.ts');
+  const { guestStats, leaderboard, cardKey } = await import('../src/bingo.ts');
+  const ev = createEvent({ slug: 'karten', title: 'Karten', password: 'probe' }) as any;
+  const host = 'karten.gaeste.test';
+  const a = createGuest(ev.id, 'Anna'), b = createGuest(ev.id, 'Ben');
+  let n = 0;
+  const up = async (g: any, card: string) => {
+    const img = await sharp({ create: { width: 400, height: 300, channels: 3, background: { r: (n * 37) % 256, g: (n * 91) % 256, b: n++ % 256 } } }).jpeg().toBuffer();
+    return new Promise<any>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path: '/api/upload', method: 'POST', headers: { Host: host, 'X-Party': '1', Cookie: `pf_g=${g.token}`, 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'X-Hash': `${n}`.padStart(64, 'c'), 'X-Card': encodeURIComponent(card) } }, (res) => {
+        const c: Buffer[] = []; res.on('data', (d) => c.push(d)); res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(Buffer.concat(c).toString() || 'null') }));
+      });
+      req.on('error', reject); req.end(img);
+    });
+  };
+  const pts = (g: any) => guestStats(eventById(ev.id)!, g.guest).points;
+  assert.equal(cardKey('Nr. 07'), '7'); assert.equal(cardKey('#7'), '7'); assert.equal(cardKey('Gruppenfoto mit Hut!'), cardKey('gruppenfoto  mit hut'));
+
+  // Schalter aus (Standard): Foto landet in der Galerie, ohne Karte und ohne Punkte
+  const off = await up(a, '7');
+  assert.equal(off.status, 201); assert.match(off.data.notice, /ausgeschaltet/);
+  assert.equal((db.prepare('SELECT card FROM photos WHERE id = ?').get(off.data.id) as any).card, null);
+  assert.equal(pts(a), 0);
+
+  updateEvent(ev.id, { settings: { cardsOn: true, cardPoints: 3, cardLabel: 'Tischkarte' } });
+  const r1 = await up(a, 'Nr. 7');
+  assert.equal(r1.status, 201); assert.equal(r1.data.notice ?? null, null); assert.equal(r1.data.photo.card, 'Nr. 7');
+  assert.equal(pts(a), 3);
+  const r2 = await up(a, '7');
+  assert.equal(r2.status, 201, 'zweites Foto zur selben Karte wird angenommen'); assert.match(r2.data.notice, /nur einmal/);
+  assert.equal(pts(a), 3, 'dieselbe Karte zählt je Gast nur einmal');
+  await up(a, 'Gruppenfoto mit Hut');
+  assert.equal(pts(a), 6);
+  await up(b, '7');
+  assert.equal(pts(b), 3, 'andere Gäste bekommen für dieselbe Karte ihre eigenen Punkte');
+  assert.deepEqual(leaderboard(eventById(ev.id)!).map((x: any) => [x.name, x.points, x.tasks]), [['Anna', 6, 2], ['Ben', 3, 1]]);
+
+  // Ausblenden: Punkte fallen weg, solange kein anderes sichtbares Foto dieselbe Karte belegt
+  db.prepare('UPDATE photos SET hidden = 1 WHERE id IN (?, ?)').run(r1.data.id, r2.data.id);
+  assert.equal(pts(a), 3);
+  // Filter „Aufgaben“ statt „Geteilt“; Gäste-Einstellungen enthalten Schalter, Punkte und Beschriftung
+  const login = await call(host, 'POST', '/api/login', { password: 'probe', name: 'Carla' });
+  const me = await call(host, 'GET', '/api/event', undefined, login.cookie);
+  assert.equal(me.data.settings.cardsOn, true); assert.equal(me.data.settings.cardPoints, 3); assert.equal(me.data.settings.cardLabel, 'Tischkarte');
+  const shared = (db.prepare("SELECT COUNT(*) AS n FROM photos WHERE event_id = ? AND card IS NULL").get(ev.id) as any).n;
+  assert.equal(shared, 1, 'nur das Foto bei ausgeschaltetem Schalter zählt als geteilt');
+});

@@ -108,11 +108,14 @@ $('#login-form').addEventListener('submit', async (e) => {
 function startApp() {
   $('#login').hidden = true; $('#app').hidden = false;
   const S = state.settings;
-  const games = S.bingoOn || S.recordsOn || S.personsOn || S.challengesOn;
+  const games = S.bingoOn || S.recordsOn || S.personsOn || S.challengesOn || S.cardsOn;
   $('#nav-ranking').hidden = !S.leaderboard || !games;
   $('.bottomnav [data-tab="bingo"]').hidden = !games;
-  $('#bingo-hand').hidden = !S.bingoOn;
-  $('#newtask-btn').hidden = !S.guestTasks;
+  $('#bingo-hand').hidden = !S.bingoOn && !S.cardsOn;
+  $('#hand-title').hidden = $('#hand').hidden = $('#reroll-btn').hidden = !S.bingoOn;
+  $('#newtask-btn').hidden = !S.bingoOn || !S.guestTasks;
+  $('#card-btn').hidden = !S.cardsOn;
+  $('#card-btn-label').textContent = S.cardLabel || 'Aufgabe von der Karte';
   $('#tab-bingo .intro h2').textContent = S.bingoOn ? 'Foto-Aufgaben' : 'Spiele';
   $('#tab-bingo .intro p:not(.stats)').textContent = S.bingoOn ? 'Löse Aufgaben mit einem Foto und sammle Punkte.' : 'Mach mit und sammle Punkte.';
   $('#greet-btn').hidden = $('#greet-menu').hidden = !S.greetingsOn;
@@ -221,11 +224,11 @@ function renderChallenge() {
 }
 $('#challenge-banner').addEventListener('click', (e) => {
   if (!e.target.closest('.ch-b-shoot') || !state.challenge) return;
-  delete taskInput.dataset.task; delete taskInput.dataset.person; taskInput.dataset.challenge = String(state.challenge.id); taskInput.click();
+  delete taskInput.dataset.task; delete taskInput.dataset.person; delete taskInput.dataset.card; taskInput.dataset.challenge = String(state.challenge.id); taskInput.click();
 });
 
 /* ---------- „Foto mit …“: Namen anderer Gäste ---------- */
-const isGame = (q) => !!(q.taskId || q.person || q.challenge);
+const isGame = (q) => !!(q.taskId || q.person || q.challenge || q.card);
 const FULL_EDGE = 8000;   // „Teilen“: volle Auflösung (Handyfotos haben meist 4000–6000 px)
 function renderPersons() {
   const on = !!state.settings.personsOn;
@@ -250,7 +253,7 @@ function renderPersons() {
 $('#person-list').addEventListener('click', (e) => {
   const card = e.target.closest('.person'); if (!card) return;
   const key = card.dataset.key;
-  if (e.target.closest('.person-shoot')) { delete taskInput.dataset.task; delete taskInput.dataset.challenge; taskInput.dataset.person = key; taskInput.click(); }
+  if (e.target.closest('.person-shoot')) { delete taskInput.dataset.task; delete taskInput.dataset.challenge; delete taskInput.dataset.card; taskInput.dataset.person = key; taskInput.click(); }
   if (e.target.closest('.person-gone')) {
     const p = (state.persons ?? []).find((x) => x.key === key);
     if (!p || !confirm(`${p.name} ist nicht mehr auf der Feier?\n\nDu bekommst einen anderen Namen. Melden das mehrere Gäste, verschwindet ${p.name} für alle aus der Liste – bis sie oder er wieder auftaucht.`)) return;
@@ -280,15 +283,15 @@ function renderRecords() {
 }
 $('#record-list').addEventListener('click', (e) => {
   const card = e.target.closest('.record'); if (!card || !e.target.closest('.rec-shoot')) return;
-  delete taskInput.dataset.person; delete taskInput.dataset.challenge; taskInput.dataset.task = card.dataset.id; taskInput.click();
+  delete taskInput.dataset.person; delete taskInput.dataset.challenge; delete taskInput.dataset.card; taskInput.dataset.task = card.dataset.id; taskInput.click();
 });
 
 /* ---------- Upload-Dialog für Bingo und Rekorde: Vorschau, Wert, Kommentar ---------- */
-function openShootDialog(file, taskId, person = null, challenge = null) {
+function openShootDialog(file, taskId, person = null, challenge = null, card = false) {
   const t = taskId ? state.hand.find((h) => h.id === taskId) : null;
   const r = taskId ? state.records.find((x) => x.id === taskId) : null;
   const d = $('#shoot-dlg');
-  $('#shoot-title').textContent = challenge ? `⚡ ${challenge.text}` : person ? `Foto mit ${person.name}` : (t ?? r)?.text ?? 'Foto hochladen';
+  $('#shoot-title').textContent = card ? `📇 ${state.settings.cardLabel || 'Aufgabe von der Karte'}` : challenge ? `⚡ ${challenge.text}` : person ? `Foto mit ${person.name}` : (t ?? r)?.text ?? 'Foto hochladen';
   const prev = $('#shoot-preview');
   if (prev.src) URL.revokeObjectURL(prev.src);
   prev.src = URL.createObjectURL(file);
@@ -300,15 +303,21 @@ function openShootDialog(file, taskId, person = null, challenge = null) {
     $('#shoot-value-label').textContent = r.dir === 'min' ? 'Wert (je niedriger, desto besser)' : 'Wert (je höher, desto besser)';
     $('#shoot-record-hint').textContent = r.best ? `Aktuell: ${fmtVal(r.best.value, r.unit)} (${r.best.guest})` : 'Noch kein Rekord eingetragen.';
   }
+  $('#shoot-card-wrap').hidden = !card;
+  $('#shoot-card').required = card;
+  $('#shoot-card').value = '';
+  if (card) { const p = state.settings.cardPoints ?? 1; $('#shoot-card-hint').textContent = `Trag die Nummer oder den Text von der Karte ein. ${p} ${p === 1 ? 'Punkt' : 'Punkte'} je Aufgabe, einmal pro Gast.`; }
   $('#shoot-comment').value = '';
   $('#shoot-error').textContent = '';
   d.showModal();
-  (r ? $('#shoot-value') : $('#shoot-comment')).focus();
+  (r ? $('#shoot-value') : card ? $('#shoot-card') : $('#shoot-comment')).focus();
   $('#shoot-form').onsubmit = (e) => {
     e.preventDefault();
     const raw = $('#shoot-value').value.trim().replace(',', '.');
     if (r && (raw === '' || !Number.isFinite(Number(raw)))) { $('#shoot-error').textContent = 'Bitte gib eine Zahl an.'; return; }
-    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person, challenge: challenge ? { id: challenge.id, text: challenge.text, points: challenge.points } : null });
+    const cardText = card ? $('#shoot-card').value.replace(/\s+/g, ' ').trim() : '';
+    if (card && !cardText) { $('#shoot-error').textContent = 'Bitte trag ein, welche Aufgabe von der Karte das ist.'; return; }
+    addToQueue([file], taskId, { comment: $('#shoot-comment').value.trim(), value: r ? Number(raw) : null, person, challenge: challenge ? { id: challenge.id, text: challenge.text, points: challenge.points } : null, card: cardText || null });
     d.close();
     renderHand(); renderPersons(); renderRecords(); renderChallenge();
   };
@@ -319,17 +328,23 @@ taskInput.type = 'file'; taskInput.accept = 'image/*'; taskInput.hidden = true;
 document.body.append(taskInput);
 taskInput.addEventListener('change', () => {
   const f = taskInput.files?.[0]; const id = Number(taskInput.dataset.task); const pk = taskInput.dataset.person; const cid = Number(taskInput.dataset.challenge);
-  taskInput.value = ''; delete taskInput.dataset.person; delete taskInput.dataset.challenge;
+  const isCard = taskInput.dataset.card === '1';
+  taskInput.value = ''; delete taskInput.dataset.person; delete taskInput.dataset.challenge; delete taskInput.dataset.card;
   if (!f) return;
+  if (isCard) { openShootDialog(f, null, null, null, true); return; }
   const person = pk ? (state.persons ?? []).find((x) => x.key === pk) : null;
   if (cid && state.challenge?.id === cid) openShootDialog(f, null, null, state.challenge);
   else if (person) openShootDialog(f, null, person);
   else if (id) openShootDialog(f, id);
 });
+$('#card-btn').addEventListener('click', () => {
+  delete taskInput.dataset.task; delete taskInput.dataset.person; delete taskInput.dataset.challenge;
+  taskInput.dataset.card = '1'; taskInput.click();
+});
 $('#hand').addEventListener('click', async (e) => {
   const card = e.target.closest('.task'); if (!card) return;
   const id = Number(card.dataset.id);
-  if (e.target.closest('.shoot')) { delete taskInput.dataset.person; delete taskInput.dataset.challenge; taskInput.dataset.task = String(id); taskInput.click(); }
+  if (e.target.closest('.shoot')) { delete taskInput.dataset.person; delete taskInput.dataset.challenge; delete taskInput.dataset.card; taskInput.dataset.task = String(id); taskInput.click(); }
   if (e.target.closest('.swap')) {
     card.classList.add('busy');
     const r = await api('/api/hand/swap', { method: 'POST', json: { taskId: id } }).catch((er) => toast(er.message));
@@ -372,7 +387,7 @@ function addToQueue(files, taskId = null, extra = {}) {
   if (state.settings.uploadsClosed) { toast('Das Hochladen ist beendet'); return; }
   for (const file of files) {
     if (file.type && !file.type.startsWith('image/') && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name)) continue;
-    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, person: extra.person ?? null, challenge: extra.challenge ?? null, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
+    const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, person: extra.person ?? null, challenge: extra.challenge ?? null, card: extra.card ?? null, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
     queue.push(item);
     batchTotal++;
   }
@@ -456,6 +471,7 @@ function send(item) {
     if (item.taskId) x.setRequestHeader('X-Task', String(item.taskId));
     else if (item.challenge) x.setRequestHeader('X-Challenge', String(item.challenge.id));
     else if (item.person) x.setRequestHeader('X-Person', encodeURIComponent(item.person.name));
+    else if (item.card) x.setRequestHeader('X-Card', encodeURIComponent(item.card));
     if (item.comment) x.setRequestHeader('X-Comment', encodeURIComponent(item.comment));
     if (item.value !== null && item.value !== undefined) x.setRequestHeader('X-Value', String(item.value));
     x.timeout = 15 * 60 * 1000;
@@ -475,7 +491,7 @@ async function run(item) {
       item.full = isGame(item) ? state.settings.tasksFull === true : state.settings.shareFull !== false;
       item.blob = item.full ? await prepare(item.file, FULL_EDGE, true, 38e6) : await prepare(item.file, state.settings.maxEdge || 3000);
       item.oriented = item.blob !== item.file;
-      if (isGame(item)) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, person: item.person, challenge: item.challenge, oriented: item.oriented, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
+      if (isGame(item)) await idb.put({ id: item.id, blob: item.blob, taskId: item.taskId, person: item.person, challenge: item.challenge, card: item.card, oriented: item.oriented, hash: item.hash, taken: item.taken, comment: item.comment, value: item.value });
     }
   } catch (e) { return fail(item, e.message || 'Bild nicht lesbar'); }
   item.status = 'up'; item.progress = 0; renderQueueItem(item);
@@ -507,6 +523,10 @@ function succeed(item, data) {
     setTimeout(loadHand, card ? 550 : 0);
   } else if (item.challenge) {
     if (!data?.notice && !data?.pending) toast(`⚡ Dabei! +${item.challenge.points} Bonuspunkte (einmal je Challenge)`);
+    setTimeout(loadHand, 300);
+  } else if (item.card) {
+    const pts = state.settings.cardPoints ?? 1;
+    if (!data?.notice && !data?.pending) toast(`📇 Geschafft! +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'} 🎉`);
     setTimeout(loadHand, 300);
   } else if (item.person) {
     const pts = state.settings.personPoints ?? 1;
@@ -632,7 +652,7 @@ function openLightbox(i) {
   $('.lb-img').src = `/img/preview/${p.file}.webp`;
   $('.lb-guest').textContent = p.guest;
   $('.lb-time').textContent = timeAgo(p.at);
-  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : p.challenge ? `⚡ ${p.challenge}` : '';
+  $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : p.challenge ? `⚡ ${p.challenge}` : p.card ? `📇 ${p.card}` : '';
   $('.lb-comment').textContent = p.comment ?? '';
   $('.lb-edit').hidden = !p.mine;
   $('.lb-edit span').textContent = p.comment ? 'Kommentar' : 'Kommentieren';

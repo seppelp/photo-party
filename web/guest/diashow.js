@@ -51,7 +51,7 @@ async function refresh() {
   photos = r.photos;
   renderBoard(r.leaderboard);
   renderTeams(r.teams);
-  $('#board-box').hidden = !settings.leaderboard || !(settings.bingoOn || settings.recordsOn || settings.personsOn || settings.challengesOn);
+  $('#board-box').hidden = !settings.leaderboard || !(settings.bingoOn || settings.recordsOn || settings.personsOn || settings.challengesOn || settings.cardsOn);
   greetings = r.greetings ?? []; greetTo = settings.greetingsTo ?? '';
   setChallenge(r.challenge);
   $('#count').textContent = `${photos.length} ${photos.length === 1 ? 'Foto' : 'Fotos'}`;
@@ -126,7 +126,7 @@ function show(item) {
     const cap = $('.caption'); cap.hidden = false;
     $('.cap-guest').textContent = item.p.source === 'box' ? '📸 Fotobox' : item.p.guest;
     const val = item.p.record && item.p.value !== null ? ` · ${String(Math.round(item.p.value * 100) / 100).replace('.', ',')}${item.p.unit ? ' ' + item.p.unit : ''}` : '';
-    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : item.p.person ? `👥 mit ${item.p.person}` : item.p.challenge ? `⚡ ${item.p.challenge}` : '';
+    $('.cap-task').textContent = item.p.task ? `${item.p.record ? '🏆' : '🎯'} ${item.p.task}${val}` : item.p.person ? `👥 mit ${item.p.person}` : item.p.challenge ? `⚡ ${item.p.challenge}` : item.p.card ? `📇 ${item.p.card}` : '';
     $('.cap-comment').textContent = item.p.comment ? `„${item.p.comment}“` : '';
     $('.cap-new').hidden = !item.isNew;
   };

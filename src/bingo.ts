@@ -123,20 +123,23 @@ const POINTS = `
   UNION ALL
   SELECT guest_id, pts, 'challenge' FROM (SELECT DISTINCT p.guest_id, c.id AS cid, c.points AS pts FROM photos p
     JOIN challenges c ON c.id = p.challenge_id
-    WHERE p.event_id = $ev AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL)`;
+    WHERE p.event_id = $ev AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL)
+  UNION ALL
+  SELECT guest_id, $cp, 'card' FROM (SELECT DISTINCT p.guest_id, p.card_key FROM photos p
+    WHERE p.event_id = $ev AND p.card_key IS NOT NULL AND p.hidden = 0 AND p.approved = 1 AND p.guest_id IS NOT NULL)`;
 
 /** Rangliste: erledigte Aufgaben (je Aufgabe einmal), gehaltene Rekorde und fotografierte Personen. */
 export function leaderboard(ev: EventRow, limit = 20) {
   return db.prepare(`SELECT g.id, g.name, g.avatar, SUM(x.pts) AS points, SUM(x.kind <> 'pictured') AS tasks FROM (${POINTS}) x
     JOIN guests g ON g.id = x.guest_id
     WHERE g.blocked = 0
-    GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT $limit`).all({ ev: ev.id, pp: ev.settings.personPoints, limit });
+    GROUP BY g.id ORDER BY points DESC, tasks DESC, MIN(g.id) LIMIT $limit`).all({ ev: ev.id, pp: ev.settings.personPoints, cp: ev.settings.cardPoints, limit });
 }
 
 /** Tisch-Rangliste: Summe der Punkte aller Gäste eines Tisches (gesperrte zählen nicht). */
 export function teamLeaderboard(ev: EventRow) {
   const pts = new Map((db.prepare(`SELECT g.team AS team, SUM(x.pts) AS points FROM (${POINTS}) x JOIN guests g ON g.id = x.guest_id
-    WHERE g.blocked = 0 AND g.team IS NOT NULL GROUP BY g.team`).all({ ev: ev.id, pp: ev.settings.personPoints }) as any[]).map((r) => [r.team, r.points]));
+    WHERE g.blocked = 0 AND g.team IS NOT NULL GROUP BY g.team`).all({ ev: ev.id, pp: ev.settings.personPoints, cp: ev.settings.cardPoints }) as any[]).map((r) => [r.team, r.points]));
   const members = new Map((db.prepare(`SELECT team, COUNT(*) AS n FROM guests WHERE event_id = ? AND blocked = 0 AND team IS NOT NULL GROUP BY team`)
     .all(ev.id) as any[]).map((r) => [r.team, r.n]));
   return ev.settings.tables.map((t) => ({ team: t, points: pts.get(t) ?? 0, members: members.get(t) ?? 0 }))
@@ -146,7 +149,7 @@ export function teamLeaderboard(ev: EventRow) {
 export function guestStats(ev: EventRow, g: Guest) {
   const s = db.prepare(`SELECT COUNT(*) AS photos FROM photos WHERE guest_id = ?`).get(g.id) as any;
   const p = db.prepare(`SELECT COALESCE(SUM(x.pts), 0) AS points, COALESCE(SUM(x.kind <> 'pictured'), 0) AS tasks, COALESCE(SUM(x.kind = 'pictured'), 0) AS pictured FROM (${POINTS}) x WHERE x.guest_id = $g`)
-    .get({ ev: ev.id, pp: ev.settings.personPoints, g: g.id }) as any;
+    .get({ ev: ev.id, pp: ev.settings.personPoints, cp: ev.settings.cardPoints, g: g.id }) as any;
   return { photos: s.photos, points: p.points, tasks: p.tasks, pictured: p.pictured };
 }
 
@@ -270,4 +273,20 @@ export function checkPersonForUpload(ev: EventRow, g: Guest, raw: string): { nam
   const p = personPool(ev, g).get(key);
   if (!p) return 'Diese Person ist nicht (mehr) auf der Feier angemeldet';
   return { name: p.name, key, guestId: p.id, pairKey: pairKey(me, key), again: pairedWith(ev, g).has(key) };
+}
+
+/* ---------- Analoge Fotoaufgaben (Karten auf den Tischen) ---------- */
+/** Gleiche Karte = gleicher Schlüssel: Groß/klein, Leer- und Satzzeichen egal; „Nr. 7“, „#07“ und „7“ sind dieselbe Karte. */
+export function cardKey(text: string): string {
+  const k = text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const m = /^(?:nr|no|nummer|karte|aufgabe)?0*(\d+)$/.exec(k);
+  return m ? m[1] || '0' : k;
+}
+/** Karte fürs Hochladen prüfen: null = leer; again = dieser Gast hat die Karte schon (Foto ja, Punkte nein). */
+export function cardForUpload(ev: EventRow, g: Guest, raw: string): { text: string; key: string; again: boolean } | null {
+  const text = raw.replace(/\s+/g, ' ').trim().slice(0, 60);
+  const key = cardKey(text);
+  if (!text || !key) return null;
+  const again = !!db.prepare('SELECT 1 FROM photos WHERE event_id = ? AND guest_id = ? AND card_key = ? AND hidden = 0 LIMIT 1').get(ev.id, g.id, key);
+  return { text, key, again };
 }
