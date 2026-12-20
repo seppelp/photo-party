@@ -1,0 +1,33 @@
+test/guests.e2e.ts
+  s_b91cbb8d1ea586::t_aeb6456d8723e8 197-213
+web/guest/app.js
+  s_b91cbb8d1ea586::t_0fb745c10022bf 124-125,140
+web/shared/icons.svg
+  s_b91cbb8d1ea586::t_0fb745c10022bf 34
+src/server.ts
+  s_b91cbb8d1ea586::t_0fb745c10022bf 155
+src/db.ts
+  s_b91cbb8d1ea586::t_0fb745c10022bf 227-229,239,254,267-272
+web/admin/admin.js
+  s_b91cbb8d1ea586::t_0fb745c10022bf 344-346,398
+web/guest/index.html
+  s_b91cbb8d1ea586::t_0fb745c10022bf 152-157,170
+web/guest/style.css
+  s_b91cbb8d1ea586::t_0fb745c10022bf 351-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44552ce3e2a6ec3ec299a705337c5dcfe6f3e2de",
+  "prompts": {},
+  "sessions": {
+    "s_b91cbb8d1ea586": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4016db7c-c4bf-477a-9b1a-fbf80d11a324",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sebastian Prinz <25041152+seppelp@users.noreply.github.com>"
+    }
+  }
+}
