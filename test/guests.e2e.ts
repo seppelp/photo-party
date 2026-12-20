@@ -160,15 +160,19 @@ test('Analoge Fotoaufgaben: Karte eintragen, je Gast und Karte einmal Punkte, au
   assert.equal(pts(a), 0);
 
   updateEvent(ev.id, { settings: { cardsOn: true, cardPoints: 3, cardLabel: 'Tischkarte' } });
-  const r1 = await up(a, 'Nr. 7');
-  assert.equal(r1.status, 201); assert.equal(r1.data.notice ?? null, null); assert.equal(r1.data.photo.card, 'Nr. 7');
+  const short = await up(a, 'Selfie mit Braut');
+  assert.equal(short.status, 201); assert.match(short.data.notice, /4 Wörtern/); assert.equal(short.data.photo.card, 'Selfie mit Braut');
+  assert.equal(pts(a), 0, 'unter 4 Wörtern keine Punkte');
+  db.prepare('DELETE FROM photos WHERE id = ?').run(short.data.id);
+  const r1 = await up(a, 'Mache ein Selfie mit dem Bräutigam');
+  assert.equal(r1.status, 201); assert.equal(r1.data.notice ?? null, null); assert.equal(r1.data.photo.card, 'Mache ein Selfie mit dem Bräutigam');
   assert.equal(pts(a), 3);
-  const r2 = await up(a, '7');
+  const r2 = await up(a, 'mache ein Selfie mit dem BRÄUTIGAM!');
   assert.equal(r2.status, 201, 'zweites Foto zur selben Karte wird angenommen'); assert.match(r2.data.notice, /nur einmal/);
   assert.equal(pts(a), 3, 'dieselbe Karte zählt je Gast nur einmal');
-  await up(a, 'Gruppenfoto mit Hut');
+  await up(a, 'Gruppenfoto mit allen Hüten');
   assert.equal(pts(a), 6);
-  await up(b, '7');
+  await up(b, 'Mache ein Selfie mit dem Bräutigam');
   assert.equal(pts(b), 3, 'andere Gäste bekommen für dieselbe Karte ihre eigenen Punkte');
   assert.deepEqual(leaderboard(eventById(ev.id)!).map((x: any) => [x.name, x.points, x.tasks]), [['Anna', 6, 2], ['Ben', 3, 1]]);
 

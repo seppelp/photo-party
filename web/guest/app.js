@@ -306,7 +306,7 @@ function openShootDialog(file, taskId, person = null, challenge = null, card = f
   $('#shoot-card-wrap').hidden = !card;
   $('#shoot-card').required = false;
   $('#shoot-card').value = '';
-  if (card) { const p = state.settings.cardPoints ?? 1; $('#shoot-card-hint').textContent = `Mit Aufgabe gibt es ${p} ${p === 1 ? 'Punkt' : 'Punkte'} (je Karte einmal). Ohne landet das Foto einfach bei den Aufgaben.`; }
+  if (card) { const p = state.settings.cardPoints ?? 1; $('#shoot-card-hint').textContent = `Schreib die Aufgabe mit mindestens 4 Wörtern dazu, dann gibt es ${p} ${p === 1 ? 'Punkt' : 'Punkte'} (je Karte einmal). Ohne landet das Foto einfach bei den Aufgaben.`; }
   $('#shoot-comment').value = '';
   $('#shoot-error').textContent = '';
   d.showModal();
@@ -526,7 +526,7 @@ function succeed(item, data) {
     setTimeout(loadHand, 300);
   } else if (item.card != null) {
     const pts = state.settings.cardPoints ?? 1;
-    if (!data?.notice && !data?.pending) toast(item.card ? `📇 Geschafft! +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'} 🎉` : '📇 Hochgeladen! Punkte gibt es, wenn du die Aufgabe dazuschreibst.');
+    if (!data?.notice && !data?.pending) toast(item.card ? `📇 Geschafft! +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'} 🎉` : '📇 Hochgeladen! Punkte gibt es, wenn du die Aufgabe dazuschreibst (mind. 4 Wörter).');
     setTimeout(loadHand, 300);
   } else if (item.person) {
     const pts = state.settings.personPoints ?? 1;

@@ -465,8 +465,12 @@ async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promis
   try { rawCard = decodeURIComponent(String(req.headers['x-card'] ?? '')); } catch { /* ungültig kodiert */ }
   if (g && !t && !ch && !person && (rawCard.trim() || req.headers['x-kind'] === 'card')) {
     const c = ev.settings.cardsOn && rawCard.trim() ? cardForUpload(ev, g, rawCard) : null;
+    const words = c ? c.text.split(' ').filter((w) => /[\p{L}\p{N}]/u.test(w)).length : 0;
     if (!ev.settings.cardsOn) notice = 'Aufgaben von der Karte sind gerade ausgeschaltet – dein Foto ist trotzdem in der Galerie.';
-    else if (c) {
+    else if (c && words < 4) {   // Punkte nur, wenn die Aufgabe mit mindestens 4 Wörtern beschrieben ist
+      card = { text: c.text, key: null };
+      notice = 'Dein Foto ist bei den Aufgaben. Punkte gibt es, wenn du die Aufgabe mit mindestens 4 Wörtern beschreibst.';
+    } else if (c) {
       card = { text: c.text, key: c.key };
       if (c.again) notice = `„${c.text}“ hast du schon – dieses Foto ist in der Galerie, Punkte gibt es je Aufgabe aber nur einmal.`;
     } else card = { text: '', key: null };

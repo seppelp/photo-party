@@ -330,7 +330,7 @@ function renderSettings() {
         ${chk('recordsOn', 'Rekord-Jagd', 'Ältester Gast, weiteste Anreise … – der beste Wert holt die Punkte.')}
         ${chk('personsOn', '„Foto mit …“', 'Namen anderer Gäste, je Paar einmal Punkte für beide.')}
         ${chk('challengesOn', 'Blitz-Challenges', 'Du startest live eine Aufgabe für alle, mit Countdown und Bonuspunkten (unter „Aufgaben“).')}
-        ${chk('cardsOn', 'Analoge Fotoaufgaben', 'Für Aufgaben auf Karten am Tisch: Gäste laden das Foto hoch und können dazuschreiben, welche Karte es ist – nur dann gibt es Punkte (je Karte und Gast einmal).')}
+        ${chk('cardsOn', 'Analoge Fotoaufgaben', 'Für Aufgaben auf Karten am Tisch: Gäste laden das Foto hoch und können dazuschreiben, welche Aufgabe es ist – Punkte gibt es nur ab 4 Wörtern (je Aufgabe und Gast einmal).')}
         <div class="form-grid">
           <label>Punkte je Karte<input type="number" name="cardPoints" min="1" max="20" value="${s.cardPoints ?? 1}"></label>
           <label>Beschriftung des Knopfs<input name="cardLabel" maxlength="40" value="${esc(s.cardLabel ?? 'Aufgabe von der Karte')}" placeholder="Aufgabe von der Karte"></label>
