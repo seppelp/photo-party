@@ -342,3 +342,9 @@ dialog.busy { pointer-events: none; opacity: .7; }
 .selecting .grid-end { padding-bottom: 150px; }
 .save-progress { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: var(--sp-3) 0 var(--sp-4); }
 .save-progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+/* Menüzeilen: der ganze Streifen ist tippbar (Kinder fangen keine Tipps ab) */
+.list-row > * { pointer-events: none; }
+.team-list { max-height: 60dvh; overflow-y: auto; }
+.team-list .list-row.current { font-weight: 650; }
+.team-list .row-hint .i { color: var(--accent-text); }

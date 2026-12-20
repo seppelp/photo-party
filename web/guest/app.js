@@ -774,14 +774,16 @@ $('#selfie-del').addEventListener('click', async () => {
 });
 
 /* ---------- Tisch ---------- */
+// Jeder Tisch als eigene Zeile: ein Tipp wählt und speichert (das native Auswahlfeld war am iPhone im Dialog unzuverlässig)
 $('#team-btn').addEventListener('click', () => {
   $('#menu').close();
-  $('#team-select').innerHTML = '<option value="">– keiner –</option>' + state.settings.tables.map((t) => `<option ${t === state.me.team ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const rows = [...state.settings.tables.map((t) => [t, t]), ['', 'Kein Tisch']];
+  $('#team-list').innerHTML = rows.map(([v, l]) => `<button type="button" class="list-row ${v === (state.me.team ?? '') ? 'current' : ''}" data-team="${esc(v)}"><span>${esc(l)}</span>${v === (state.me.team ?? '') ? `<span class="row-hint">${icon('check')}</span>` : ''}</button>`).join('');
   $('#team-dlg').showModal();
 });
-$('#team-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const r = await api('/api/me', { method: 'POST', json: { team: $('#team-select').value || null } }).catch((er) => toast(er.message));
+$('#team-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-team]'); if (!b) return;
+  const r = await api('/api/me', { method: 'POST', json: { team: b.dataset.team || null } }).catch((er) => toast(er.message));
   if (!r) return;
   state.me = { ...state.me, ...r.guest }; renderMe(); $('#team-dlg').close();
   toast(r.guest.team ? `Tisch: ${r.guest.team}` : 'Kein Tisch gewählt');
