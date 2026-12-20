@@ -348,3 +348,8 @@ dialog.busy { pointer-events: none; opacity: .7; }
 .team-list { max-height: 60dvh; overflow-y: auto; }
 .team-list .list-row.current { font-weight: 650; }
 .team-list .row-hint .i { color: var(--accent-text); }
+
+/* Analoge Fotoaufgaben: Feld und „Karte lesen“ nebeneinander */
+.card-row { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+.card-row textarea { width: 100%; margin: 0; resize: none; }
+.card-row .btn { align-self: flex-start; }

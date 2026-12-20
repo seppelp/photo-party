@@ -172,6 +172,14 @@ test('Analoge Fotoaufgaben: Karte eintragen, je Gast und Karte einmal Punkte, au
   assert.equal(pts(b), 3, 'andere Gäste bekommen für dieselbe Karte ihre eigenen Punkte');
   assert.deepEqual(leaderboard(eventById(ev.id)!).map((x: any) => [x.name, x.points, x.tasks]), [['Anna', 6, 2], ['Ben', 3, 1]]);
 
+  // Vorgelesener Text mit kleinen Fehlern = dieselbe Karte (keine doppelten Punkte)
+  const f1 = await up(b, 'Mache ein Selfie mit dem Bräutigam');
+  assert.equal(f1.data.notice ?? null, null); assert.equal(pts(b), 6);
+  const f2 = await up(b, 'MACHE EIN SELFIE MIT DEM BRAUTIGAM');
+  assert.match(f2.data.notice, /nur einmal/); assert.equal(pts(b), 6);
+  const f3 = await up(b, 'Selfie mit der Braut');
+  assert.equal(f3.data.notice ?? null, null, 'andere Karte'); assert.equal(pts(b), 9);
+  db.prepare('DELETE FROM photos WHERE id IN (?, ?, ?)').run(f1.data.id, f2.data.id, f3.data.id);
   // Ausblenden: Punkte fallen weg, solange kein anderes sichtbares Foto dieselbe Karte belegt
   db.prepare('UPDATE photos SET hidden = 1 WHERE id IN (?, ?)').run(r1.data.id, r2.data.id);
   assert.equal(pts(a), 3);

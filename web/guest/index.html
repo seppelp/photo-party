@@ -220,7 +220,7 @@
         <small class="hint" id="shoot-record-hint"></small>
       </label>
       <label id="shoot-card-wrap" hidden>Welche Aufgabe?
-        <input id="shoot-card" maxlength="60" autocomplete="off" placeholder="Nummer oder Text von der Karte">
+        <div class="card-row"><textarea id="shoot-card" rows="2" maxlength="60" autocomplete="off" placeholder="Nummer oder Text von der Karte"></textarea><button type="button" class="btn" id="shoot-card-scan" hidden><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg>Karte lesen</button></div>
         <small class="hint" id="shoot-card-hint"></small>
       </label>
       <label>Kommentar <span class="hint">(optional)</span>

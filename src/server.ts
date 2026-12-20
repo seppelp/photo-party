@@ -25,6 +25,7 @@ import {
   listHosts, createHost, resetHost, deleteHost, type AdminInfo,
 } from './auth.ts';
 import { writeZip } from './zip.ts';
+import { readCardText, ocrReady } from './ocr.ts';
 import { startBoxSync, syncEvent, syncStatus } from './boxsync.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -150,7 +151,7 @@ function guestSettings(ev: EventRow) {
   const s = ev.settings;
   const closed = !!s.uploadUntil && new Date().toISOString().slice(0, 10) > s.uploadUntil;
   return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, shareFull: s.shareFull, tasksFull: s.tasksFull, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
-    bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn, cardsOn: s.cardsOn, cardPoints: s.cardPoints, cardLabel: s.cardLabel,
+    bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn, cardsOn: s.cardsOn, cardPoints: s.cardPoints, cardLabel: s.cardLabel, cardOcr: s.cardsOn && ocrReady(),
     teamsOn: s.teamsOn && s.tables.length > 0, tables: s.teamsOn ? s.tables : [], greetingsOn: s.greetingsOn, greetingsTo: s.greetingsTo,
     keepGps: s.keepGps && s.venueLat !== null };
 }
@@ -318,6 +319,13 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       return json(req, res, 201, r);
     }
     if (pathname === '/api/upload' && method === 'POST') return upload(req, res, ev, g);
+    // Analoge Fotoaufgaben: Text der Karte im Foto lesen (nur Vorschlag, das Bild wird nicht gespeichert)
+    if (pathname === '/api/ocr' && method === 'POST') {
+      if (!ev.settings.cardsOn) return err(req, res, 403, 'Aufgaben von der Karte sind ausgeschaltet');
+      let buf: Buffer;
+      try { buf = await readRaw(req, 15e6); } catch { return err(req, res, 413, 'Bild zu groß'); }
+      return json(req, res, 200, { text: await readCardText(buf) });
+    }
     if (pathname === '/api/photos' && method === 'GET') {
       const k = String(url.searchParams.get('kind') ?? 'all');
       const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';

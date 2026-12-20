@@ -1,5 +1,7 @@
 FROM node:24-slim
 WORKDIR /app
+# Texterkennung für analoge Fotoaufgaben (liest den Text der Karte, bleibt auf dem eigenen Server)
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY src ./src
