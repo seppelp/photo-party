@@ -139,7 +139,7 @@ export function visibleToGuest(ev: EventRow, g: Guest, p: any): boolean {
 }
 
 /** Galerie für Gäste, neueste zuerst, seitenweise über before=<id>. */
-export type Kind = 'all' | 'mine' | 'bingo' | 'shared' | 'box';
+export type Kind = 'all' | 'mine' | 'bingo' | 'shared' | 'video' | 'box';
 export function guestPhotos(ev: EventRow, g: Guest, opts: { before?: number; limit?: number; mine?: boolean; after?: number; kind?: Kind }): any[] {
   const limit = Math.min(200, Math.max(1, opts.limit ?? 60));
   const where = ['p.event_id = ?', 'p.hidden = 0'];
@@ -198,6 +198,7 @@ export function downloadName(p: { id: number; local: string; guest?: string | nu
 function kindWhere(kind: string): string[] {
   if (kind === 'bingo') return ["p.source = 'guest'", '(p.task_id IS NOT NULL OR p.person IS NOT NULL OR p.challenge_id IS NOT NULL OR p.card IS NOT NULL)'];
   if (kind === 'shared') return ["p.source = 'guest'", 'p.task_id IS NULL', 'p.person IS NULL', 'p.challenge_id IS NULL', 'p.card IS NULL'];
+  if (kind === 'video') return ['p.video IS NOT NULL'];
   if (kind === 'box') return ["p.source = 'box'"];
   return [];
 }
@@ -206,6 +207,7 @@ export function kindCounts(ev: EventRow, g: Guest) {
   return db.prepare(`SELECT
       SUM(CASE WHEN source = 'guest' AND (task_id IS NOT NULL OR person IS NOT NULL OR challenge_id IS NOT NULL OR card IS NOT NULL) THEN 1 ELSE 0 END) AS bingo,
       SUM(CASE WHEN source = 'guest' AND task_id IS NULL AND person IS NULL AND challenge_id IS NULL AND card IS NULL THEN 1 ELSE 0 END) AS shared,
+      SUM(CASE WHEN video IS NOT NULL THEN 1 ELSE 0 END) AS video,
       SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box,
       SUM(CASE WHEN guest_id = ? THEN 1 ELSE 0 END) AS mine
     FROM photos WHERE event_id = ? AND hidden = 0 AND (approved = 1 OR guest_id = ?)
@@ -222,7 +224,7 @@ export function adminPhotos(eventId: number, filter: string, before = 0, limit =
   const where = ['p.event_id = ?']; const args: any[] = [eventId];
   if (filter === 'hidden') where.push('p.hidden = 1');
   else if (filter === 'pending') where.push('p.approved = 0 AND p.hidden = 0');
-  else if (filter === 'box' || filter === 'bingo' || filter === 'shared') where.push(...kindWhere(filter));
+  else if (filter === 'box' || filter === 'bingo' || filter === 'shared' || filter === 'video') where.push(...kindWhere(filter));
   if (before) { where.push('p.id < ?'); args.push(before); }
   return db.prepare(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`).all(...args, Math.min(500, limit)) as any[];
 }

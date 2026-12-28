@@ -476,7 +476,7 @@ async function renderTasks() {
 /* ---------- Fotos / Moderation ---------- */
 function renderPhotos() {
   $('#tab').innerHTML = `
-    <div class="segmented photo-filter">${[['all', 'Alle'], ['bingo', 'Aufgaben'], ['shared', 'Geteilt'], ['box', 'Fotobox'], ['pending', 'Warten auf Freigabe'], ['hidden', 'Ausgeblendet']].map(([k, l]) => `<button data-f="${k}" class="${S.photoFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div>
+    <div class="segmented photo-filter">${[['all', 'Alle'], ['bingo', 'Aufgaben'], ['shared', 'Geteilt'], ['video', 'Videos'], ['box', 'Fotobox'], ['pending', 'Warten auf Freigabe'], ['hidden', 'Ausgeblendet']].map(([k, l]) => `<button data-f="${k}" class="${S.photoFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div>
     <div class="mod-grid" id="mod"></div>
     <p class="center"><button class="btn" id="more" hidden>Mehr laden</button></p>`;
   for (const b of $$('.photo-filter button', $('#tab'))) b.addEventListener('click', () => { S.photoFilter = b.dataset.f; renderPhotos(); });

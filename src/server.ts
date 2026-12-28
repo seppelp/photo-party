@@ -335,7 +335,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     if (pathname === '/api/video' || pathname.startsWith('/api/video/')) return videoApi(req, res, ev, g, pathname, url);
     if (pathname === '/api/photos' && method === 'GET') {
       const k = String(url.searchParams.get('kind') ?? 'all');
-      const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';
+      const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'video', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';
       const before = Number(url.searchParams.get('before')) || 0;
       const list = guestPhotos(ev, g, { before, after: Number(url.searchParams.get('after')) || 0, limit: Number(url.searchParams.get('limit')) || 60, mine: kind === 'mine' || url.searchParams.get('mine') === '1', kind });
       return json(req, res, 200, { photos: list.map((p) => photoView(p, g)), counts: before ? undefined : kindCounts(ev, g) });
@@ -343,7 +343,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     // Herunterladen: Liste (für „Alle auswählen“) und ZIP am Computer
     if ((pathname === '/api/downloadable' || pathname === '/api/zip') && method === 'GET') {
       const k = String(url.searchParams.get('kind') ?? 'all');
-      const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';
+      const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'video', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';
       const raw = url.searchParams.get('ids');
       const ids = raw ? raw.split('.').map((x) => parseInt(x, 36)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 5000) : undefined;
       const rows = guestDownloadable(ev, g, kind, ids).map((p) => { const d = photoDate(ev.id, p); return { ...p, local: d.local, at: d.at }; });

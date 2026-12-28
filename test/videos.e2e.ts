@@ -101,6 +101,15 @@ test('H.264: Schalter, Teile, Fortsetzen, Aufnahmeort weg, Datum bleibt, Teilabr
   assert.equal((await call('GET', url, undefined, b)).status, 404, 'ausgeblendet');
   db.prepare('UPDATE photos SET hidden = 0 WHERE id = ?').run(p.id);
 
+  // Filter „Videos“: nur Videos, mit Anzahl; ein Foto steht nicht darin
+  db.prepare("INSERT INTO photos (event_id, guest_id, file, created_at) SELECT event_id, guest_id, 'f00000000000000000000000', created_at FROM photos WHERE id = ?").run(p.id);
+  const vids = await call('GET', '/api/photos?kind=video', undefined, b);
+  assert.deepEqual(vids.data.photos.map((x: any) => x.id), [p.id]); assert.equal(vids.data.counts.video, 1);
+  assert.equal((await call('GET', '/api/photos?kind=all', undefined, b)).data.photos.length, 2);
+  assert.deepEqual((await call('GET', '/api/downloadable?kind=video', undefined, b)).data.photos.map((x: any) => x.id), [p.id]);
+  assert.deepEqual(P.adminPhotos(ev.id, 'video').map((x: any) => x.id), [p.id]);
+  db.prepare("DELETE FROM photos WHERE file = 'f00000000000000000000000'").run();
+
   const zip = path.join(tmp, 'alles.zip');
   fs.writeFileSync(zip, (await call('GET', '/api/zip?kind=all', undefined, b)).raw);
   assert.match(execFileSync('unzip', ['-t', zip]).toString(), /_Lisa_\d+\.mp4\s+OK/);

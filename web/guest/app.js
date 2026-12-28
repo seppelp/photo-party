@@ -671,16 +671,19 @@ function renderCounts(c) {
     const n = c[b.dataset.filter];
     const small = b.querySelector('small');
     if (small) small.textContent = n ? String(n) : '';
+    // Videos-Filter nur zeigen, wenn es Videos gibt
+    if (b.dataset.filter === 'video') b.hidden = !n;
     // Fotobox-Filter nur zeigen, wenn es Fotobox-Bilder gibt
     if (b.dataset.filter === 'box') b.hidden = !n || !state.settings.boxVisible || state.settings.visibility === 'own';
   }
 }
-const matchesFilter = (p, f) => f === 'all' || (f === 'mine' && p.mine) || (f === 'box' && p.source === 'box')
+const matchesFilter = (p, f) => f === 'all' || (f === 'mine' && p.mine) || (f === 'video' && !!p.video) || (f === 'box' && p.source === 'box')
   || (f === 'bingo' && p.source !== 'box' && !!p.task) || (f === 'shared' && p.source !== 'box' && !p.task);
 function addToGallery(p, mine = false) {
   const g = state.gallery;
   if (g.photos.some((x) => x.id === p.id)) return;
   if (mine) p = { ...p, mine: true };
+  if (p.video) $('.seg-btn[data-filter="video"]').hidden = false;
   if (!matchesFilter(p, g.filter)) return;
   if (!g.photos.length && !g.end) return; // Galerie noch nicht geladen – kommt beim Öffnen sowieso
   g.photos.unshift(p);
