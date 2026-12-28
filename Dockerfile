@@ -1,4 +1,6 @@
 FROM node:24-slim
+# ffmpeg: Standbild und abspielbare Fassung für hochgeladene Videos
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

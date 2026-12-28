@@ -50,6 +50,11 @@ export const queueStats = () => ({ running, waiting: waiting.length, slots: SLOT
 
 export const fileFor = (eventId: number, size: Size, file: string) => path.join(eventDir(eventId), size, `${file}.${SIZES[size]}`);
 
+export const videoFile = (eventId: number, file: string) => path.join(eventDir(eventId), 'video', `${file}.mp4`);
+export const playFile = (eventId: number, file: string) => path.join(eventDir(eventId), 'play', `${file}.mp4`);
+/** Datei zum Herunterladen: Foto in voller Größe bzw. Video im Original. */
+export const originalFile = (eventId: number, p: { file: string; video?: string | null }) => p.video ? videoFile(eventId, p.file) : fileFor(eventId, 'full', p.file);
+
 /** Schreibt full/preview/thumb. In die Originaldatei (full) kommen nur ausgewählte Metadaten zurück: Aufnahmedatum
  *  und Kamera immer, der Aufnahmeort nur im Umkreis von venue (siehe exif.ts). Vorschau und Thumbnail haben keine.
  *  oriented = der Browser hat das Bild schon gedreht (EXIF-Orientierung nicht noch einmal anwenden). */
@@ -75,6 +80,7 @@ export async function renderImage(buf: Buffer, eventId: number, maxEdge: number,
 
 export function removeFiles(eventId: number, file: string): void {
   for (const s of Object.keys(SIZES) as Size[]) fs.rmSync(fileFor(eventId, s, file), { force: true });
+  for (const f of [videoFile(eventId, file), playFile(eventId, file)]) fs.rmSync(f, { force: true });
 }
 
 export interface PhotoInput { full?: boolean; guest: Guest | null; source: 'guest' | 'box'; taskId: number | null; hash: string | null; takenAt: string | null; origin?: string | null; comment?: string | null; value?: number | null; person?: { name: string; key: string; guestId: number; pairKey: string } | null; challengeId?: number | null; card?: { text: string; key: string | null } | null; oriented?: boolean }
@@ -115,7 +121,7 @@ export async function savePhoto(ev: EventRow, buf: Buffer, inp: PhotoInput): Pro
   }
 }
 
-const SELECT = `SELECT p.id, p.file, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
+const SELECT = `SELECT p.id, p.file, p.video, p.duration, p.width, p.height, p.source, p.created_at, p.taken_at, p.hidden, p.approved, p.guest_id,
   p.comment, p.value, p.task_id, p.person, p.card, ch.text AS challenge, COALESCE(g.name, p.guest_name) AS guest, t.text AS task, t.points AS points, t.record AS record, t.unit AS unit
   FROM photos p LEFT JOIN guests g ON g.id = p.guest_id LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN challenges ch ON ch.id = p.challenge_id`;
 
@@ -158,16 +164,16 @@ export function guestDownloadable(ev: EventRow, g: Guest, kind: Kind = 'all', id
   else { where.push('(p.approved = 1 OR p.guest_id = ?)'); args.push(g.id); if (!ev.settings.boxVisible) where.push("p.source <> 'box'"); }
   for (const w of kindWhere(kind)) where.push(w);
   if (ids) { if (!ids.length) return []; where.push(`p.id IN (${ids.map(() => '?').join(',')})`); args.push(...ids); }
-  return db.prepare(`SELECT p.id, p.file, p.source, p.created_at, p.taken_at, COALESCE(g.name, p.guest_name) AS guest FROM photos p
+  return db.prepare(`SELECT p.id, p.file, p.video, p.bytes, p.source, p.created_at, p.taken_at, COALESCE(g.name, p.guest_name) AS guest FROM photos p
     LEFT JOIN guests g ON g.id = p.guest_id WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT 5000`).all(...args) as any[];
 }
 /** Aufnahmedatum eines gespeicherten Fotos so, wie es im Bild steht (danach sortieren Foto-Apps).
  *  local = Ortszeit, at = Zeitpunkt (ISO). Fehlt es im Bild: Upload-Zeit. Ergebnis wird zwischengespeichert. */
 const dateCache = new Map<string, { local: string; at: string }>();
-export function photoDate(eventId: number, p: { file: string; created_at: string }): { local: string; at: string } {
+export function photoDate(eventId: number, p: { file: string; created_at: string; video?: string | null; taken_at?: string | null }): { local: string; at: string } {
   const hit = dateCache.get(p.file); if (hit) return hit;
   let r: { local: string; at: string } | null = null;
-  try {
+  if (!p.video) try {
     const fd = fs.openSync(fileFor(eventId, 'full', p.file), 'r');
     const buf = Buffer.alloc(128 * 1024); const n = fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
     const d = readJpegDate(buf.subarray(0, n));
@@ -176,16 +182,16 @@ export function photoDate(eventId: number, p: { file: string; created_at: string
       r = { local: d.local, at: new Date(`${d.local}${off}`).toISOString() };
     }
   } catch { /* Datei fehlt */ }
-  if (!r) { const c = new Date(p.created_at), l = exifLocal(c); r = { local: l.date.replace(/^(\d{4}):(\d{2}):(\d{2}) /, '$1-$2-$3T'), at: c.toISOString() }; }
+  if (!r) { const c = new Date((p.video && p.taken_at) || p.created_at), l = exifLocal(c); r = { local: l.date.replace(/^(\d{4}):(\d{2}):(\d{2}) /, '$1-$2-$3T'), at: c.toISOString() }; }
   if (dateCache.size > 20000) dateCache.clear();
   dateCache.set(p.file, r);
   return r;
 }
 /** Dateiname zum Herunterladen: „2026-12-20_21-14_Lisa_123.jpg“ – sortiert sich überall richtig. */
-export function downloadName(p: { id: number; local: string; guest?: string | null; source?: string }): string {
+export function downloadName(p: { id: number; local: string; guest?: string | null; source?: string; video?: string | null }): string {
   const local = p.local.slice(0, 16).replace('T', '_').replace(':', '-');
   const who = (p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, '-').slice(0, 30) || 'Gast';
-  return `${local}_${who}_${p.id}.jpg`;
+  return `${local}_${who}_${p.id}.${p.video ? 'mp4' : 'jpg'}`;
 }
 
 /** Filter nach Herkunft: Bingo = Gäste-Foto mit Aufgabe, Geteilt = Gäste-Foto ohne Aufgabe, Fotobox. */
@@ -239,7 +245,8 @@ export function deletePhoto(eventId: number, id: number): boolean {
 }
 
 export function eventStats(eventId: number) {
-  return db.prepare(`SELECT COUNT(*) AS photos, COALESCE(SUM(bytes), 0) AS bytes,
+  return db.prepare(`SELECT COUNT(*) AS photos, COALESCE(SUM(bytes + play_bytes), 0) AS bytes,
+    SUM(CASE WHEN video IS NOT NULL THEN 1 ELSE 0 END) AS videos, COALESCE(SUM(CASE WHEN video IS NOT NULL THEN bytes + play_bytes END), 0) AS video_bytes,
     SUM(CASE WHEN hidden = 1 THEN 1 ELSE 0 END) AS hidden,
     SUM(CASE WHEN approved = 0 AND hidden = 0 THEN 1 ELSE 0 END) AS pending,
     SUM(CASE WHEN source = 'box' THEN 1 ELSE 0 END) AS box
@@ -269,7 +276,7 @@ export async function backfillPhotoDates(): Promise<{ checked: number; fixed: nu
   const mark = path.join(DATA_DIR, '.exif-dates-v1');
   if (fs.existsSync(mark)) return { checked: 0, fixed: 0 };
   let checked = 0, fixed = 0;
-  for (const p of db.prepare('SELECT id, event_id, file, created_at FROM photos').all() as any[]) {
+  for (const p of db.prepare('SELECT id, event_id, file, created_at FROM photos WHERE video IS NULL').all() as any[]) {
     checked++;
     const f = fileFor(p.event_id, 'full', p.file);
     try {

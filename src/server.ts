@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import { findGuestByName, addGuestToken, deleteGuest, resetGuests, mergeDuplicates, duplicateGroups, sameNameCandidates } from './guests.ts';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { cleanQr3dOptions, layoutQr3d, qr3mf, qr3dPreviewSvg, printHint } from './qr3d.ts';
@@ -19,12 +20,13 @@ import { hand, reroll, swap, checkTaskForUpload, guestTask, leaderboard, guestSt
 import { challengeForGuest, challengeForUpload, startChallenge, endChallenge, listChallenges, activeChallenge, addGreeting, ownGreetings, publicGreetings, adminGreetings, greetingById, setGreetingFlags, deleteGreeting, greetingView } from './extras.ts';
 import {
   savePhoto, photoById, visibleToGuest, guestPhotos, slideshowPhotos, adminPhotos, setPhotoFlags, deletePhoto, eventStats,
-  fileFor, renderImage, backfillPhotoDates, guestDownloadable, downloadName, photoDate, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind, saveAvatar, setGuestAvatar, avatarFile } from './photos.ts';
+  fileFor, videoFile, playFile, originalFile, renderImage, backfillPhotoDates, guestDownloadable, downloadName, photoDate, MAX_UPLOAD, SIZES, kindCounts, cleanComment, type Size, type Kind, saveAvatar, setGuestAvatar, avatarFile } from './photos.ts';
 import {
   verifyAdmin, createAdminSession, adminBySession, endAdminSession, blocked, failed, succeeded,
   listHosts, createHost, resetHost, deleteHost, type AdminInfo,
 } from './auth.ts';
 import { writeZip } from './zip.ts';
+import { startVideo, appendVideo, finishVideo, startVideos, VideoError } from './videos.ts';
 import { startBoxSync, syncEvent, syncStatus } from './boxsync.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,11 +44,11 @@ upgradeRecords();
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4',
 };
 const COMMON: Record<string, string> = {
   'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
   'Permissions-Policy': 'camera=(self), geolocation=(), microphone=()',
 };
 
@@ -119,9 +121,19 @@ function serveStatic(req: Req, res: Res, root: string, rel: string): void {
 function serveFile(req: Req, res: Res, file: string, headers: Record<string, string> = {}): void {
   fs.stat(file, (e, st) => {
     if (e || !st.isFile()) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
-    res.writeHead(200, { ...COMMON, 'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': String(st.size), 'Cache-Control': 'private, max-age=31536000, immutable', ...headers });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(file).pipe(res);
+    const h: Record<string, string> = { ...COMMON, 'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable', 'Accept-Ranges': 'bytes', ...headers };
+    // Teilabruf: Safari spielt Videos nur damit ab, und Vorspulen lädt nicht alles
+    let start = 0, end = st.size - 1, status = 200;
+    const r = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (r && (r[1] || r[2])) {
+      if (r[1]) { start = Number(r[1]); if (r[2]) end = Math.min(end, Number(r[2])); }
+      else start = Math.max(0, st.size - Number(r[2]));
+      if (start > end) return respond(req, res, 416, { 'Content-Type': 'text/plain', 'Content-Range': `bytes */${st.size}` }, '');
+      status = 206; h['Content-Range'] = `bytes ${start}-${end}/${st.size}`;
+    }
+    res.writeHead(status, { ...h, 'Content-Length': String(st.size ? end - start + 1 : 0) });
+    if (req.method === 'HEAD' || !st.size) return res.end();
+    pipeline(fs.createReadStream(file, { start, end }), res, () => { /* Abbruch durch den Browser ist normal */ });
   });
 }
 
@@ -152,13 +164,14 @@ function guestSettings(ev: EventRow) {
   return { visibility: s.visibility, premoderate: s.premoderate, guestDownload: s.guestDownload, shareFull: s.shareFull, tasksFull: s.tasksFull, guestTasks: s.guestTasks, leaderboard: s.leaderboard, maxEdge: s.maxEdge, uploadUntil: s.uploadUntil, uploadsClosed: closed, slideshowSeconds: s.slideshowSeconds, handSize: s.handSize, boxVisible: s.boxVisible, startTab: s.startTab, personTasks: s.personTasks, personPoints: s.personPoints,
     bingoOn: s.bingoOn, recordsOn: s.recordsOn, personsOn: s.personsOn && s.personTasks > 0, challengesOn: s.challengesOn, cardsOn: s.cardsOn, cardPoints: s.cardPoints, cardLabel: s.cardLabel,
     teamsOn: s.teamsOn && s.tables.length > 0, tables: s.teamsOn ? s.tables : [], greetingsOn: s.greetingsOn, greetingsTo: s.greetingsTo,
-    musicOn: s.musicOn && !!s.musicUrl, musicUrl: s.musicOn ? s.musicUrl : '', musicText: s.musicText,
+    musicOn: s.musicOn && !!s.musicUrl, musicUrl: s.musicOn ? s.musicUrl : '', musicText: s.musicText, videosOn: s.videosOn,
     keepGps: s.keepGps && s.venueLat !== null };
 }
 const photoView = (p: any, g: Guest | null) => ({
   id: p.id, file: p.file, w: p.width, h: p.height, source: p.source, guest: p.source === 'box' ? 'Fotobox' : p.guest ?? 'Gast',
   task: p.task ?? null, card: p.card ?? null, points: p.points ?? null, at: p.taken_at || p.created_at, mine: !!g && p.guest_id === g.id, pending: !p.approved,
   comment: p.comment ?? null, person: p.person ?? null, challenge: p.challenge ?? null, value: p.record ? p.value : null, unit: p.record ? p.unit : null, record: p.record ?? null,
+  video: p.video ? { s: p.duration ?? 0, v: p.video === 'convert' ? 0 : 1 } : null,   // v ändert die Adresse, sobald die abspielbare Fassung fertig ist
 });
 /** Zahl wie „94“ oder „2,5“ samt Einheit. */
 const fmtValue = (v: number, unit: string) => `${String(Math.round(v * 100) / 100).replace('.', ',')}${unit ? ' ' + unit : ''}`;
@@ -319,6 +332,7 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       return json(req, res, 201, r);
     }
     if (pathname === '/api/upload' && method === 'POST') return upload(req, res, ev, g);
+    if (pathname === '/api/video' || pathname.startsWith('/api/video/')) return videoApi(req, res, ev, g, pathname, url);
     if (pathname === '/api/photos' && method === 'GET') {
       const k = String(url.searchParams.get('kind') ?? 'all');
       const kind: Kind = (['all', 'mine', 'bingo', 'shared', 'box'] as const).includes(k as Kind) ? k as Kind : 'all';
@@ -333,10 +347,10 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
       const raw = url.searchParams.get('ids');
       const ids = raw ? raw.split('.').map((x) => parseInt(x, 36)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 5000) : undefined;
       const rows = guestDownloadable(ev, g, kind, ids).map((p) => { const d = photoDate(ev.id, p); return { ...p, local: d.local, at: d.at }; });
-      if (pathname === '/api/downloadable') return json(req, res, 200, { photos: rows.map((p) => ({ id: p.id, file: p.file, name: downloadName(p), at: p.at })) });
+      if (pathname === '/api/downloadable') return json(req, res, 200, { photos: rows.map((p) => ({ id: p.id, file: p.file, video: !!p.video, bytes: p.bytes, name: downloadName(p), at: p.at })) });
       if (!rows.length) return err(req, res, 404, 'Keine Fotos ausgewählt');
       res.writeHead(200, { ...COMMON, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${ev.slug}-fotos.zip"`, 'Cache-Control': 'no-store' });
-      try { await writeZip(res, rows.reverse().map((p) => ({ name: downloadName(p), path: fileFor(ev.id, 'full', p.file), mtime: new Date(p.at) }))); res.end(); }
+      try { await writeZip(res, rows.reverse().map((p) => ({ name: downloadName(p), path: originalFile(ev.id, p), mtime: new Date(p.at) }))); res.end(); }
       catch (e) { console.error('ZIP abgebrochen:', (e as Error).message); res.destroy(); }
       return;
     }
@@ -386,6 +400,18 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
     const extra: Record<string, string> = url.searchParams.get('dl') === '1' ? { 'Content-Disposition': `attachment; filename="${downloadName({ ...p, local: photoDate(ev.id, p).local, guest: (db.prepare('SELECT name FROM guests WHERE id = ?').get(p.guest_id) as any)?.name ?? p.guest_name })}"` } : {};
     return serveFile(req, res, fileFor(ev.id, size, p.file), extra);
   }
+  const vm = /^\/vid\/([0-9a-f]{24})\.mp4$/.exec(pathname);
+  if (vm) {
+    const p = db.prepare('SELECT * FROM photos WHERE event_id = ? AND file = ? AND video IS NOT NULL').get(ev.id, vm[1]) as any;
+    const ok = g ? visibleToGuest(ev, g, p) : isViewer(req, ev) && !!p && !p.hidden && !!p.approved;
+    if (!ok) return respond(req, res, g ? 404 : 401, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
+    if (url.searchParams.get('dl') === '1') {
+      if (!g || (!ev.settings.guestDownload && p.guest_id !== g.id)) return respond(req, res, 403, { 'Content-Type': 'text/plain' }, 'Download abgeschaltet');
+      const guest = (db.prepare('SELECT name FROM guests WHERE id = ?').get(p.guest_id) as any)?.name ?? p.guest_name;
+      return serveFile(req, res, videoFile(ev.id, p.file), { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(downloadName({ ...p, local: photoDate(ev.id, p).local, guest }))}` });
+    }
+    return serveFile(req, res, videoToPlay(ev.id, p));
+  }
   if (pathname === '/manifest.webmanifest') {
     // „Zum Home-Bildschirm“: Auf dem iPhone hat die gespeicherte App eigenen Speicher (ohne das Login aus Safari).
     // Deshalb startet sie über einen Wiederanmelde-Link als derselbe Gast – Punkte und Fotos bleiben beim Namen.
@@ -425,6 +451,34 @@ async function guestApp(req: Req, res: Res, ev: EventRow, pathname: string, url:
   }
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   return serveStatic(req, res, path.join(WEB, 'guest'), rel);
+}
+
+const videoToPlay = (eventId: number, p: { file: string }) => { const f = playFile(eventId, p.file); return fs.existsSync(f) ? f : videoFile(eventId, p.file); };
+/** Videos: anmelden → Teile schicken → fertigmelden (siehe videos.ts). */
+async function videoApi(req: Req, res: Res, ev: EventRow, g: Guest, pathname: string, url: URL): Promise<void> {
+  if (!ev.settings.videosOn) return err(req, res, 403, 'Videos sind bei dieser Feier nicht freigeschaltet');
+  if (guestSettings(ev).uploadsClosed) return err(req, res, 403, 'Hochladen ist für diese Feier beendet');
+  try {
+    if (pathname === '/api/video' && req.method === 'POST') {
+      const r = startVideo(ev, g, await readJson(req).catch(() => null));
+      if (!('duplicate' in r)) return json(req, res, 200, r);
+      return json(req, res, 200, { id: r.duplicate, duplicate: true });
+    }
+    const m = /^\/api\/video\/([0-9a-f]{24})(\/finish)?$/.exec(pathname);
+    if (m && !m[2] && req.method === 'PUT') return json(req, res, 200, { offset: await appendVideo(ev, g, m[1], Number(url.searchParams.get('offset')), req) });
+    if (m && m[2] && req.method === 'POST') {
+      const r = await finishVideo(ev, g, m[1]);
+      if (r.duplicate) return json(req, res, 200, r);
+      const p = photoById(ev.id, r.id);
+      if (p.approved) broadcast(ev.id, 'photo', photoView(p, null));
+      return json(req, res, 201, { ...r, pending: !p.approved, photo: photoView(p, g) });
+    }
+    return err(req, res, 404, 'unbekannt');
+  } catch (e) {
+    if (e instanceof VideoError) return err(req, res, e.status, e.message);
+    if (req.destroyed) return;   // Verbindung mitten im Teil abgerissen: Der Browser fragt nach, wie viel da ist
+    throw e;
+  }
 }
 
 async function upload(req: Req, res: Res, ev: EventRow, g: Guest | null): Promise<void> {
@@ -554,6 +608,12 @@ async function adminApp(req: Req, res: Res, pathname: string, url: URL): Promise
     if (!mayEvent(Number(im[1]))) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
     const extra: Record<string, string> = url.searchParams.get('dl') === '1' ? { 'Content-Disposition': `attachment; filename="${im[3]}.jpg"` } : {};
     return serveFile(req, res, fileFor(Number(im[1]), im[2] as Size, im[3]), extra);
+  }
+  const vm = /^\/admin-vid\/(\d+)\/([0-9a-f]{24})\.mp4$/.exec(pathname);
+  if (vm) {
+    const p = mayEvent(Number(vm[1])) ? db.prepare('SELECT * FROM photos WHERE event_id = ? AND file = ? AND video IS NOT NULL').get(Number(vm[1]), vm[2]) as any : null;
+    if (!p) return respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
+    return url.searchParams.get('dl') === '1' ? serveFile(req, res, videoFile(p.event_id, p.file), { 'Content-Disposition': `attachment; filename="${p.file}.mp4"` }) : serveFile(req, res, videoToPlay(p.event_id, p));
   }
   const am = /^\/admin-img\/(\d+)\/avatar\/([0-9a-f]{24})\.webp$/.exec(pathname);
   if (am) return mayEvent(Number(am[1])) ? serveFile(req, res, avatarFile(Number(am[1]), am[2])) : respond(req, res, 404, { 'Content-Type': 'text/plain' }, 'Nicht gefunden');
@@ -805,14 +865,14 @@ async function adminApi(req: Req, res: Res, pathname: string, url: URL, me: Admi
   }
   if (sub === '/zip' && method === 'GET') {
     const includeHidden = url.searchParams.get('hidden') === '1';
-    const rows = db.prepare(`SELECT p.id, p.file, p.source, p.created_at, p.taken_at, COALESCE(g.name, p.guest_name) AS guest FROM photos p
+    const rows = db.prepare(`SELECT p.id, p.file, p.video, p.source, p.created_at, p.taken_at, COALESCE(g.name, p.guest_name) AS guest FROM photos p
       LEFT JOIN guests g ON g.id = p.guest_id WHERE p.event_id = ? ${includeHidden ? '' : 'AND p.hidden = 0'} ORDER BY COALESCE(p.taken_at, p.created_at), p.id`).all(ev.id) as any[];
     const safe = (s: string) => s.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Gast';
     const entries = rows.map((p) => {
       const at = new Date(p.taken_at || p.created_at);
       const stamp = new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
       const who = p.source === 'box' ? 'Fotobox' : safe(p.guest ?? 'Gast');
-      return { name: `${ev.slug}/${who}/${stamp}_${p.id}.jpg`, path: fileFor(ev.id, 'full', p.file), mtime: at };
+      return { name: `${ev.slug}/${who}/${stamp}_${p.id}.${p.video ? 'mp4' : 'jpg'}`, path: originalFile(ev.id, p), mtime: at };
     });
     res.writeHead(200, { ...COMMON, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${ev.slug}.zip"`, 'Cache-Control': 'no-store' });
     try { await writeZip(res, entries); res.end(); } catch (e) { console.error('ZIP abgebrochen:', (e as Error).message); res.destroy(); }
@@ -859,6 +919,8 @@ server.requestTimeout = 15 * 60 * 1000; // große Uploads über langsames Mobiln
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   startBoxSync(announceBoxPhoto);
   startDbSnapshots();
+  // Abspielbare Fassung fertig: neue Adresse an alle offenen Seiten
+  startVideos((eventId, id) => { const p = photoById(eventId, id); if (p && p.approved && !p.hidden) broadcast(eventId, 'updated', photoView(p, null)); });
   setTimeout(() => backfillPhotoDates().then((r) => { if (r.checked) console.log(`Aufnahmedaten: ${r.fixed} von ${r.checked} Fotos ergänzt`); }).catch((e) => console.error('Aufnahmedaten:', e.message)), 5000).unref();
   server.listen(PORT, HOST, () => console.log(`party: http://${HOST}:${PORT}  Verwaltung: ${BASE}  Feiern: *.${BASE}  (Daten: ${process.env.DATA_DIR ?? 'data'})`));
 }

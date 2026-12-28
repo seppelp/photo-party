@@ -124,11 +124,14 @@ function startApp() {
   $('#nav-music').hidden = !S.musicOn;
   if (S.musicOn) { $('#music-go').href = S.musicUrl; $('#music-text').textContent = S.musicText; }
   $('#rank-seg').hidden = !S.teamsOn;
+  $('#share-title').textContent = S.videosOn ? 'Fotos & Videos teilen' : 'Fotos teilen';
+  $('#dz-title').textContent = S.videosOn ? 'Fotos & Videos auswählen' : 'Fotos auswählen';
+  $('#multi-input').accept = S.videosOn ? 'image/*,video/*' : 'image/*';
   renderMe();
   if (state.justLoggedIn && !state.me.avatar) setTimeout(openSelfie, 400);
   setupInstall();
   $('#closed-note').hidden = !state.settings.uploadsClosed;
-  $('#gps-note').hidden = !state.settings.keepGps;
+  $('#gps-note').hidden = !state.settings.keepGps; $('#gps-video').hidden = !S.videosOn;
   $('#dropzone').hidden = !!state.settings.uploadsClosed;
   $('#own-only-hint').hidden = state.settings.visibility !== 'own';
   // Bei „nur eigene Bilder“ gibt es nur Meine, Bingo und Geteilt (alles eigene)
@@ -385,9 +388,21 @@ const idb = (() => {
   };
 })();
 
+const isVideoFile = (f) => f.type ? f.type.startsWith('video/') : /\.(mp4|mov|m4v|webm|3gp|mkv|avi)$/i.test(f.name);
+/** „1 Foto“, „3 Videos“, „5 Fotos & Videos“ */
+const countLabel = (n, videos) => `${n} ${!videos ? (n === 1 ? 'Foto' : 'Fotos') : videos >= n ? (n === 1 ? 'Video' : 'Videos') : 'Fotos & Videos'}`;
+const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+
 function addToQueue(files, taskId = null, extra = {}) {
   if (state.settings.uploadsClosed) { toast('Das Hochladen ist beendet'); return; }
   for (const file of files) {
+    if (isVideoFile(file)) {
+      // Videos gibt es nur beim Teilen, Aufgaben sind Foto-Aufgaben
+      if (!state.settings.videosOn || taskId || extra.person || extra.challenge || extra.card != null) { toast(state.settings.videosOn ? 'Für Aufgaben bitte ein Foto' : 'Videos sind bei dieser Feier nicht freigeschaltet'); continue; }
+      queue.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, video: true, blob: null, taskId: null, person: null, challenge: null, card: null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) });
+      batchTotal++;
+      continue;
+    }
     if (file.type && !file.type.startsWith('image/') && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name)) continue;
     const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, blob: null, taskId, person: extra.person ?? null, challenge: extra.challenge ?? null, card: extra.card ?? null, comment: extra.comment || null, value: extra.value ?? null, hash: null, taken: file.lastModified || null, status: 'wait', progress: 0, error: null, thumb: URL.createObjectURL(file) };
     queue.push(item);
@@ -407,7 +422,9 @@ async function restoreQueue() {
 
 function pump() {
   while (active < MAX_PARALLEL) {
-    const next = queue.find((q) => q.status === 'wait');
+    // Fotos zuerst, und höchstens ein Video gleichzeitig – sonst warten Fotos hinter großen Videos
+    const next = queue.find((q) => q.status === 'wait' && !q.video)
+      ?? (queue.some((q) => q.video && ['prep', 'up', 'work'].includes(q.status)) ? null : queue.find((q) => q.status === 'wait'));
     if (!next) break;
     active++;
     run(next).finally(() => { active--; pump(); });
@@ -484,7 +501,46 @@ function send(item) {
   });
 }
 
+/* Videos gehen in Teilen hoch: Nach einem Funkloch (oder Neuladen und erneutem Auswählen) geht es dort weiter, wo es aufgehört hat. */
+const PART = 8 * 1024 * 1024;
+/** Fingerabdruck aus Größe, Anfang und Ende – das ganze Video passt am Handy nicht in den Speicher. */
+const videoHash = (f) => sha256(new Blob([String(f.size), f.slice(0, 1 << 20), f.slice(Math.max(0, f.size - (1 << 20)))]));
+function xhr(method, url, body, type, onProgress) {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open(method, url);
+    x.setRequestHeader('X-Party', '1');
+    x.setRequestHeader('Content-Type', type);
+    x.timeout = 15 * 60 * 1000;
+    if (onProgress) x.upload.onprogress = (e) => onProgress(e.loaded);
+    x.onload = () => { let d = null; try { d = JSON.parse(x.responseText); } catch { /* leer */ } resolve({ status: x.status, data: d }); };
+    x.onerror = x.ontimeout = () => resolve({ status: 0, data: null });
+    x.send(body);
+  });
+}
+async function sendVideo(item) {
+  const f = item.file, ok = (r) => r.status === 200 || r.status === 201;
+  let r = await xhr('POST', '/api/video', JSON.stringify({ size: f.size, hash: item.hash }), 'application/json');
+  if (!ok(r) || r.data.duplicate) return r;
+  const id = r.data.id; let pos = r.data.offset;
+  item.status = 'up';
+  const show = (n) => { item.progress = Math.min(1, n / f.size); renderQueueItem(item); updatePill(); };
+  show(pos);
+  while (pos < f.size) {
+    r = await xhr('PUT', `/api/video/${id}?offset=${pos}`, f.slice(pos, pos + PART), 'application/octet-stream', (n) => show(pos + n));
+    if (!ok(r)) return r;
+    pos = r.data.offset; item.tries = 0;
+  }
+  item.status = 'work'; renderQueueItem(item); updatePill();
+  return xhr('POST', `/api/video/${id}/finish`, '{}', 'application/json');
+}
+
 async function run(item) {
+  if (item.video) {
+    item.status = 'prep'; renderQueueItem(item);
+    try { item.hash ??= await videoHash(item.file); } catch { return fail(item, 'Video nicht lesbar'); }
+    return finishRun(item, await sendVideo(item));
+  }
   try {
     if (!item.blob) {
       item.status = 'prep'; renderQueueItem(item);
@@ -497,7 +553,9 @@ async function run(item) {
     }
   } catch (e) { return fail(item, e.message || 'Bild nicht lesbar'); }
   item.status = 'up'; item.progress = 0; renderQueueItem(item);
-  const r = await send(item);
+  return finishRun(item, await send(item));
+}
+function finishRun(item, r) {
   if (r.status === 200 || r.status === 201) return succeed(item, r.data);
   if (r.status === 401) { fail(item, 'Bitte neu anmelden'); setTimeout(() => location.reload(), 1500); return; }
   if (r.status >= 400 && r.status < 500 && ![408, 429].includes(r.status)) return fail(item, r.data?.error ?? `Fehler ${r.status}`);
@@ -516,7 +574,7 @@ function succeed(item, data) {
   renderQueueItem(item); updatePill();
   if (data?.notice) toast(data.notice, 5000);
   else if (data?.duplicate && !isGame(item)) { /* still */ }
-  else if (data?.pending) toast('Danke! Dein Foto erscheint, sobald es freigegeben ist.');
+  else if (data?.pending) toast(`Danke! Dein ${item.video ? 'Video' : 'Foto'} erscheint, sobald es freigegeben ist.`);
   if (item.taskId) {
     const t = state.hand.find((h) => h.id === item.taskId);
     const card = $(`.task[data-id="${item.taskId}"]`);
@@ -545,10 +603,10 @@ function fail(item, msg) {
   if (isGame(item)) { renderHand(); renderPersons(); renderRecords(); renderChallenge(); }
 }
 
-const STATE_TEXT = { wait: 'wartet', prep: 'bereitet vor', up: 'lädt …', retry: 'Netz? neuer Versuch', done: '✓', error: 'Fehler' };
+const STATE_TEXT = { wait: 'wartet', prep: 'bereitet vor', up: 'lädt …', work: 'wird verarbeitet', retry: 'Netz? neuer Versuch', done: '✓', error: 'Fehler' };
 function renderQueue() {
   const el = $('#queue-list');
-  el.innerHTML = queue.filter((q) => !isGame(q)).slice().reverse().map((q) => `<div class="q-item" id="q-${q.id}"><img src="${q.thumb}" alt="" loading="lazy"><div class="q-bar"></div><div class="q-state"></div></div>`).join('');
+  el.innerHTML = queue.filter((q) => !isGame(q)).slice().reverse().map((q) => `<div class="q-item" id="q-${q.id}">${q.video ? `<video src="${q.thumb}#t=0.1" muted playsinline preload="metadata"></video>` : `<img src="${q.thumb}" alt="" loading="lazy">`}<div class="q-bar"></div><div class="q-state"></div></div>`).join('');
   for (const q of queue) renderQueueItem(q);
 }
 function renderQueueItem(q) {
@@ -565,13 +623,13 @@ function updatePill() {
   if (!batchTotal) { pill.hidden = true; return; }
   clearTimeout(pillTimer);
   pill.hidden = false;
-  const current = open.find((q) => q.status === 'up');
+  const current = open.find((q) => q.status === 'up' || q.status === 'work');
   const frac = (batchDone + (current?.progress ?? 0)) / batchTotal;
   pill.querySelector('.pill-fill').style.width = `${Math.min(100, frac * 100)}%`;
   const retry = open.some((q) => q.status === 'retry');
   pill.querySelector('.pill-text').textContent = open.length
     ? `${retry ? '📶 Warte auf Netz · ' : ''}${batchDone} von ${batchTotal} hochgeladen`
-    : `✓ ${batchTotal} ${batchTotal === 1 ? 'Foto' : 'Fotos'} hochgeladen`;
+    : `✓ ${countLabel(batchTotal, queue.slice(-batchTotal).filter((q) => q.video).length)} hochgeladen`;
   if (!open.length) pillTimer = setTimeout(() => { pill.hidden = true; batchTotal = 0; batchDone = 0; }, 4000);
 }
 $('#upload-pill').addEventListener('click', () => showTab('share'));
@@ -605,9 +663,9 @@ async function loadGallery(reset = false) {
     if (r.photos.length < 60) g.end = true;
   } catch (e) { toast(e.message); }
   g.loading = false;
-  $('#grid-end').textContent = g.end ? (g.photos.length ? `${g.photos.length} ${g.photos.length === 1 ? 'Foto' : 'Fotos'}` : 'Noch keine Fotos – mach das erste! 📸') : '';
+  $('#grid-end').textContent = g.end ? (g.photos.length ? countLabel(g.photos.length, g.photos.filter((p) => p.video).length) : 'Noch keine Fotos – mach das erste! 📸') : '';
 }
-const tile = (p, isNew = false) => `<button class="tile ${isNew ? 'new' : ''} ${sel.ids.has(p.id) ? 'picked' : ''}" data-id="${p.id}"><img src="/img/thumb/${p.file}.webp" alt="" loading="lazy">${p.pending ? '<span class="tile-badge">wartet auf Freigabe</span>' : p.source === 'box' ? '<span class="tile-badge">📸 Fotobox</span>' : ''}</button>`;
+const tile = (p, isNew = false) => `<button class="tile ${isNew ? 'new' : ''} ${sel.ids.has(p.id) ? 'picked' : ''}" data-id="${p.id}"><img src="/img/thumb/${p.file}.webp" alt="" loading="lazy">${p.pending ? '<span class="tile-badge">wartet auf Freigabe</span>' : p.source === 'box' ? '<span class="tile-badge">📸 Fotobox</span>' : ''}${p.video ? `<span class="tile-video">▶ ${clock(p.video.s)}</span>` : ''}</button>`;
 function renderCounts(c) {
   for (const b of $$('.seg-btn')) {
     const n = c[b.dataset.filter];
@@ -627,7 +685,7 @@ function addToGallery(p, mine = false) {
   if (!g.photos.length && !g.end) return; // Galerie noch nicht geladen – kommt beim Öffnen sowieso
   g.photos.unshift(p);
   $('#grid').insertAdjacentHTML('afterbegin', tile(p, true));
-  $('#grid-end').textContent = g.end ? `${g.photos.length} Fotos` : '';
+  $('#grid-end').textContent = g.end ? countLabel(g.photos.length, g.photos.filter((x) => x.video).length) : '';
 }
 function removeFromGallery(id) {
   const g = state.gallery;
@@ -651,7 +709,7 @@ function openLightbox(i) {
   if (i < 0) return;
   state.lbIndex = i; const p = state.gallery.photos[i];
   lb.hidden = false; document.body.style.overflow = 'hidden';
-  $('.lb-img').src = `/img/preview/${p.file}.webp`;
+  showMedia(p);
   $('.lb-guest').textContent = p.guest;
   $('.lb-time').textContent = timeAgo(p.at);
   $('.lb-task').textContent = p.task ? `${p.record ? '🏆' : '🎯'} ${p.task}${p.record && p.value !== null ? ` · ${fmtVal(p.value, p.unit)}` : ''}` : p.person ? `👥 Foto mit ${p.person}` : p.challenge ? `⚡ ${p.challenge}` : p.card != null ? `📇 ${p.card || 'Fotoaufgabe'}` : '';
@@ -660,14 +718,33 @@ function openLightbox(i) {
   $('.lb-edit span').textContent = p.comment ? 'Kommentar' : 'Kommentieren';
   const dl = $('.lb-dl');
   dl.hidden = !(state.settings.guestDownload || p.mine);
-  dl.href = `/img/full/${p.file}.jpg?dl=1`;
+  dl.href = originalUrl(p) + '?dl=1';
   dl.dataset.id = p.id;
   $('.lb-del').hidden = !p.mine;
   // Nachbarn vorladen
   for (const j of [i - 1, i + 1]) { const n = state.gallery.photos[j]; if (n) new Image().src = `/img/preview/${n.file}.webp`; }
   if (i >= state.gallery.photos.length - 5) loadGallery();
 }
-function closeLightbox() { lb.hidden = true; document.body.style.overflow = ''; $('.lb-img').src = ''; }
+const originalUrl = (p) => p.video ? `/vid/${p.file}.mp4` : `/img/full/${p.file}.jpg`;
+const lbVideo = $('.lb-video');
+function showMedia(p) {
+  lb.classList.toggle('is-video', !!p?.video);
+  $('.lb-img').hidden = !!p?.video; lbVideo.hidden = !p?.video;
+  $('.lb-img').src = p && !p.video ? `/img/preview/${p.file}.webp` : '';
+  // Läuft das Video schon, bleibt es unberührt (z. B. wenn nur der Kommentar neu ist)
+  if (p?.video && lbVideo.dataset.file === p.file && !lbVideo.error) return;
+  $('.lb-video-note').hidden = true;
+  lbVideo.pause(); lbVideo.removeAttribute('src'); lbVideo.dataset.file = p?.video ? p.file : '';
+  if (p?.video) { lbVideo.poster = `/img/preview/${p.file}.webp`; lbVideo.src = `/vid/${p.file}.mp4?v=${p.video.v}`; }
+  lbVideo.load();
+}
+lbVideo.addEventListener('error', () => {
+  const p = state.gallery.photos[state.lbIndex];
+  if (!lbVideo.dataset.file || !p?.video) return;
+  $('.lb-video-note').textContent = p.video.v ? 'Dieses Video lässt sich hier nicht abspielen – lade es herunter.' : 'Dieses Video wird noch für alle Geräte umgewandelt – gleich geht es hier.';
+  $('.lb-video-note').hidden = false;
+});
+function closeLightbox() { lb.hidden = true; document.body.style.overflow = ''; showMedia(null); }
 const step = (d) => { const n = state.lbIndex + d; if (n >= 0 && n < state.gallery.photos.length) openLightbox(n); };
 $('.lb-close').addEventListener('click', closeLightbox);
 $('.lb-prev').addEventListener('click', () => step(-1));
@@ -678,7 +755,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeLightbox(); if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1);
 });
 let touchX = null;
-lb.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+lb.addEventListener('touchstart', (e) => { touchX = e.target === lbVideo ? null : e.touches[0].clientX; }, { passive: true });
 lb.addEventListener('touchend', (e) => {
   if (touchX === null) return;
   const dx = e.changedTouches[0].clientX - touchX; touchX = null;
@@ -686,7 +763,7 @@ lb.addEventListener('touchend', (e) => {
 });
 $('.lb-edit').addEventListener('click', () => {
   const p = state.gallery.photos[state.lbIndex]; if (!p) return;
-  ask('Kommentar zum Foto', p.comment ?? '', 'z. B. „Der beste Moment des Abends!“', async (comment) => {
+  ask(p.video ? 'Kommentar zum Video' : 'Kommentar zum Foto', p.comment ?? '', 'z. B. „Der beste Moment des Abends!“', async (comment) => {
     const r = await api(`/api/photos/${p.id}`, { method: 'PATCH', json: { comment } });
     Object.assign(p, r.photo);
     openLightbox(state.lbIndex);
@@ -694,7 +771,7 @@ $('.lb-edit').addEventListener('click', () => {
 });
 $('.lb-del').addEventListener('click', async () => {
   const p = state.gallery.photos[state.lbIndex];
-  if (!p || !confirm('Dieses Foto wirklich löschen?')) return;
+  if (!p || !confirm(`Dieses ${p.video ? 'Video' : 'Foto'} wirklich löschen?`)) return;
   try { await api(`/api/photos/${p.id}`, { method: 'DELETE' }); removeFromGallery(p.id); closeLightbox(); toast('Gelöscht'); loadHand(); }
   catch (e) { toast(e.message); }
 });
@@ -727,7 +804,7 @@ function connectStream() {
   es.addEventListener('updated', (e) => {
     const u = JSON.parse(e.data); const i = state.gallery.photos.findIndex((x) => x.id === u.id);
     if (i < 0) return;
-    Object.assign(state.gallery.photos[i], { comment: u.comment, value: u.value, unit: u.unit, record: u.record, task: u.task });
+    Object.assign(state.gallery.photos[i], { comment: u.comment, value: u.value, unit: u.unit, record: u.record, task: u.task, video: u.video });
     if (!lb.hidden && state.lbIndex === i) openLightbox(i);
   });
   es.addEventListener('tasks', refreshHandSoon);
@@ -962,7 +1039,7 @@ function togglePick(id, t) {
 }
 function renderSel() {
   const n = sel.ids.size;
-  $('#sel-count').textContent = n ? `${n} ${n === 1 ? 'Foto' : 'Fotos'} ausgewählt` : 'Tippe Fotos an';
+  $('#sel-count').textContent = n ? `${n} ${state.settings.videosOn ? '' : n === 1 ? 'Foto ' : 'Fotos '}ausgewählt` : state.settings.videosOn ? 'Tippe Fotos oder Videos an' : 'Tippe Fotos an';
   const share = mobile() && canShareFiles();
   $('#sel-save').disabled = !n;
   $('#sel-save span').textContent = share ? (n > CHUNK ? `${n} in die Fotos-App` : 'In die Fotos-App') : 'Herunterladen';
@@ -1001,37 +1078,47 @@ async function startSave(ids) {
   $('#save-dlg').showModal();
   prepareChunk();
 }
+/** Nächste Portion: höchstens 20 Dateien; Videos zusammen bis 200 MB, damit das Handy nicht abstürzt (ein größeres kommt allein). */
+function nextPart(run) {
+  const part = []; let video = 0;
+  for (const p of run.list.slice(run.pos, run.pos + CHUNK)) {
+    if (p.video) { video += p.bytes; if (part.length && video > 200e6) break; }
+    part.push(p);
+  }
+  return part;
+}
 async function prepareChunk() {
   const run = saveRun; if (!run) return;
-  const part = run.list.slice(run.pos, run.pos + CHUNK);
+  const part = run.part = nextPart(run);
+  const vids = (l) => l.filter((p) => p.video).length;
   const total = run.list.length, from = run.pos + 1, to = run.pos + part.length;
-  $('#save-title').textContent = total > CHUNK ? `Fotos ${from}–${to} von ${total}` : `${total} ${total === 1 ? 'Foto' : 'Fotos'} sichern`;
+  $('#save-title').textContent = total > part.length ? `${vids(run.list) ? '' : 'Fotos '}${from}–${to} von ${total}` : `${countLabel(total, vids(run.list))} sichern`;
   $('#save-text').textContent = 'Wird vorbereitet …';
   $('#save-go').disabled = true; $('#save-go').textContent = 'Lädt …';
   const files = [];
   for (const [i, p] of part.entries()) {
     if (run.cancelled) return;
     try {
-      const b = await fetch(`/img/full/${p.file}.jpg`, { credentials: 'same-origin' }).then((x) => { if (!x.ok) throw new Error(); return x.blob(); });
-      files.push(new File([b], p.name, { type: 'image/jpeg', lastModified: Date.parse(p.at) || Date.now() }));
+      const b = await fetch(p.video ? `/vid/${p.file}.mp4?dl=1` : `/img/full/${p.file}.jpg`, { credentials: 'same-origin' }).then((x) => { if (!x.ok) throw new Error(); return x.blob(); });
+      files.push(new File([b], p.name, { type: p.video ? 'video/mp4' : 'image/jpeg', lastModified: Date.parse(p.at) || Date.now() }));
     } catch { /* einzelnes Foto überspringen */ }
     $('#save-bar').style.width = `${Math.round(((run.pos + i + 1) / total) * 100)}%`;
   }
   run.files = files;
   $('#save-text').textContent = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)
-    ? 'Tippe auf den Knopf und im nächsten Fenster auf „Bilder sichern“ – dann sind sie in deiner Fotos-App.'
+    ? 'Tippe auf den Knopf und im nächsten Fenster auf „Sichern“ – dann sind sie in deiner Fotos-App.'
     : 'Tippe auf den Knopf und wähle z. B. „Google Fotos“ oder „In Galerie speichern“.';
   $('#save-go').disabled = !files.length;
-  $('#save-go').textContent = `${files.length} ${files.length === 1 ? 'Foto' : 'Fotos'} sichern`;
+  $('#save-go').textContent = `${countLabel(files.length, files.filter((f) => f.type === 'video/mp4').length)} sichern`;
 }
 $('#save-go').addEventListener('click', async () => {
   const run = saveRun; if (!run?.files?.length) return;
   try { await navigator.share({ files: run.files }); }
-  catch (e) { if (e.name === 'AbortError') return; toast('Teilen ging nicht – lade die Fotos als ZIP'); location.href = `/api/zip?ids=${run.list.slice(run.pos, run.pos + CHUNK).map((p) => p.id.toString(36)).join('.')}`; return; }
-  run.pos += CHUNK; run.files = null;
+  catch (e) { if (e.name === 'AbortError') return; toast('Teilen ging nicht – lade alles als ZIP'); location.href = `/api/zip?ids=${run.part.map((p) => p.id.toString(36)).join('.')}`; return; }
+  run.pos += run.part.length; run.files = null;
   if (run.pos >= run.list.length) {
     $('#save-dlg').close(); saveRun = null;
-    toast(`✓ ${run.list.length} ${run.list.length === 1 ? 'Foto' : 'Fotos'} gesichert`, 4000);
+    toast(`✓ ${countLabel(run.list.length, run.list.filter((p) => p.video).length)} gesichert`, 4000);
     setSelecting(false);
     return;
   }
@@ -1047,6 +1134,7 @@ $('.lb-dl').addEventListener('click', async (e) => {
   if (!(mobile() && canShareFiles())) return;     // Computer: normaler Download (Dateiname mit Datum)
   e.preventDefault();
   const p = state.gallery.photos[state.lbIndex]; if (!p) return;
+  if (p.video) { startSave([p.id]); return; }   // große Datei: erst laden, dann per Knopf sichern
   try {
     const r = await api(`/api/downloadable?kind=all&ids=${p.id.toString(36)}`);
     const it = r.photos[0]; if (!it) return;

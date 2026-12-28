@@ -339,6 +339,8 @@ function renderSettings() {
         ${chk('teamsOn', 'Tisch-Teams', 'Gäste wählen beim Anmelden ihren Tisch; dazu gibt es eine Tisch-Rangliste.')}
         <label>Tische (einer pro Zeile)<textarea name="tables" rows="4" placeholder="Tisch 1&#10;Tisch 2&#10;Brautpaar-Tisch">${esc((s.tables ?? []).join('\n'))}</textarea>
           <small class="muted">Nur nötig, wenn Tisch-Teams an sind. Umbenennen trennt bereits gewählte Tische.</small></label>
+        ${chk('videosOn', 'Videos', 'Gäste können unter „Teilen“ auch Videos hochladen. In der Diashow laufen sie ohne Ton.')}
+        <label>Platz für alle Videos (GB)<input type="number" name="videoMaxGb" min="1" max="10000" value="${s.videoMaxGb ?? 100}"><small class="muted">Belegt: ${((ev.stats.video_bytes ?? 0) / 1e9).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB. Ist der Platz voll, gehen nur noch Fotos.</small></label>
         ${chk('greetingsOn', 'Grüße', 'Gäste schreiben einen Gruß (gern mit Foto) – läuft in der Diashow und wird zum Gästebuch.')}
         <label>Grüße an …<input name="greetingsTo" maxlength="60" value="${esc(s.greetingsTo ?? 'das Brautpaar')}" placeholder="das Brautpaar"><small class="muted">z. B. „das Brautpaar“, „Oma Erna“, „das Geburtstagskind“.</small></label>
         ${chk('musicOn', 'Musikwünsche', 'Eigener Reiter „Musik“ unten im Menü mit einem Knopf zur Musikwunsch-Seite (z. B. vom DJ).')}
@@ -395,6 +397,7 @@ function renderSettings() {
         bingoOn: f.bingoOn.checked, recordsOn: f.recordsOn.checked, personsOn: f.personsOn.checked, challengesOn: f.challengesOn.checked,
         cardsOn: f.cardsOn.checked, cardPoints: Number(f.cardPoints.value), cardLabel: f.cardLabel.value,
         teamsOn: f.teamsOn.checked, tables: f.tables.value.split('\n').map((x) => x.trim()).filter(Boolean), greetingsOn: f.greetingsOn.checked, greetingsTo: f.greetingsTo.value,
+        videosOn: f.videosOn.checked, videoMaxGb: Number(f.videoMaxGb.value),
         musicOn: f.musicOn.checked, musicUrl: f.musicUrl.value.trim(), musicText: f.musicText.value,
       },
     };
@@ -493,7 +496,8 @@ async function loadPhotos(reset) {
   $('#more').hidden = S.photosEnd;
 }
 const modTile = (p) => `<div class="mod ${p.hidden ? 'is-hidden' : ''} ${!p.approved && !p.hidden ? 'is-pending' : ''}" data-id="${p.id}">
-  <img src="/admin-img/${S.current.id}/thumb/${p.file}.webp" loading="lazy" alt="" data-full="/admin-img/${S.current.id}/preview/${p.file}.webp">
+  <img src="/admin-img/${S.current.id}/thumb/${p.file}.webp" loading="lazy" alt="" data-full="${p.video ? `/admin-vid/${S.current.id}/${p.file}.mp4` : `/admin-img/${S.current.id}/preview/${p.file}.webp`}">
+  ${p.video ? `<span class="mod-video">▶ ${Math.floor(Math.round(p.video.s) / 60)}:${String(Math.round(p.video.s) % 60).padStart(2, '0')}</span>` : ''}
   ${p.hidden ? '<span class="mod-flag">Ausgeblendet</span>' : !p.approved ? '<span class="mod-flag">Wartet auf Freigabe</span>' : ''}
   <div class="meta"><b>${esc(p.guest)}</b><span>${p.task ? `${p.record ? '🏆' : '🎯'} ${esc(p.task)}${p.record && p.value !== null ? ` · ${esc(String(p.value).replace('.', ','))} ${esc(p.unit ?? '')}` : ''}` : p.person ? `👥 mit ${esc(p.person)}` : p.card != null ? `📇 ${esc(p.card || 'Fotoaufgabe')}` : timeAgo(p.created_at)}</span>
     ${p.comment ? `<span class="mod-comment" title="${esc(p.comment)}">${icon('message')}${esc(p.comment)}</span>` : ''}</div>
@@ -501,7 +505,7 @@ const modTile = (p) => `<div class="mod ${p.hidden ? 'is-hidden' : ''} ${!p.appr
     ${!p.approved ? `<button data-a="approve" title="Freigeben" aria-label="Freigeben">${icon('check')}Freigeben</button>` : ''}
     <button data-a="toggle" title="${p.hidden ? 'Wieder zeigen' : 'Ausblenden'}" aria-label="${p.hidden ? 'Wieder zeigen' : 'Ausblenden'}">${icon(p.hidden ? 'eye' : 'eye-off')}</button>
     ${p.comment ? `<button data-a="uncomment" title="Kommentar entfernen" aria-label="Kommentar entfernen">${icon('message-x')}</button>` : ''}
-    <a href="/admin-img/${S.current.id}/full/${p.file}.jpg?dl=1" title="Herunterladen" aria-label="Herunterladen">${icon('download')}</a>
+    <a href="${p.video ? `/admin-vid/${S.current.id}/${p.file}.mp4` : `/admin-img/${S.current.id}/full/${p.file}.jpg`}?dl=1" title="Herunterladen" aria-label="Herunterladen">${icon('download')}</a>
     <button data-a="delete" title="Löschen" aria-label="Löschen">${icon('trash')}</button>
   </div></div>`;
 async function onModClick(e) {
@@ -511,7 +515,7 @@ async function onModClick(e) {
   const a = e.target.closest('button')?.dataset.a; if (!a) return;
   const url = `/api/admin/events/${S.current.id}/photos/${id}`;
   try {
-    if (a === 'delete') { if (!confirm('Foto endgültig löschen?')) return; await api(url, { method: 'DELETE' }); S.photos = S.photos.filter((x) => x.id !== id); el.remove(); return; }
+    if (a === 'delete') { if (!confirm(`${p.video ? 'Video' : 'Foto'} endgültig löschen?`)) return; await api(url, { method: 'DELETE' }); S.photos = S.photos.filter((x) => x.id !== id); el.remove(); return; }
     const upd = await api(url, { method: 'PATCH', json: a === 'approve' ? { approved: true } : a === 'uncomment' ? { comment: '' } : { hidden: !p.hidden } });
     Object.assign(p, upd); el.outerHTML = modTile(p);
   } catch (er) { toast(er.message); }

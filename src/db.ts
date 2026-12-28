@@ -158,6 +158,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS guest_tokens (
 if (!colsOf('photos').includes('guest_name')) db.exec('ALTER TABLE photos ADD COLUMN guest_name TEXT');
 // Analoge Fotoaufgaben (Karten auf dem Tisch): Text bzw. Nummer der Karte; card_key = vereinheitlicht, je Gast einmal Punkte
 if (!colsOf('photos').includes('card')) { db.exec('ALTER TABLE photos ADD COLUMN card TEXT'); db.exec('ALTER TABLE photos ADD COLUMN card_key TEXT'); }
+// Videos: video = NULL (Foto) | convert (abspielbare Fassung entsteht noch) | ok | fail; taken_at = Aufnahmezeit aus der Datei
+if (!colsOf('photos').includes('video')) {
+  db.exec('ALTER TABLE photos ADD COLUMN video TEXT'); db.exec('ALTER TABLE photos ADD COLUMN duration REAL');
+  db.exec('ALTER TABLE photos ADD COLUMN play_bytes INTEGER NOT NULL DEFAULT 0');
+}
+db.exec(`CREATE TABLE IF NOT EXISTS video_uploads (
+  id TEXT PRIMARY KEY, event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE, guest_id INTEGER NOT NULL,
+  hash TEXT NOT NULL, size INTEGER NOT NULL, updated_at TEXT NOT NULL);`);
 // Diashow-Zugang ohne Namen: geheimer Link je Feier (nur lesen)
 if (!colsOf('events').includes('show_token')) {
   db.exec('ALTER TABLE events ADD COLUMN show_token TEXT');
@@ -227,6 +235,8 @@ export interface Settings {
   musicOn: boolean;            // Reiter „Musik“: Link zu einer Musikwunsch-Seite (z. B. musikwunschapp.de)
   musicUrl: string;            // https-Link; Einbetten verbieten solche Seiten meist, daher Knopf zum Öffnen
   musicText: string;           // kurzer Text über dem Knopf
+  videosOn: boolean;           // Gäste dürfen beim „Teilen“ auch Videos hochladen
+  videoMaxGb: number;          // Platz für alle Videos dieser Feier zusammen
   keepGps: boolean;            // Aufnahmeort behalten – nur bei Fotos im Umkreis der Location
   venueLat: number | null;     // Location (aus Google Maps kopiert)
   venueLon: number | null;
@@ -237,6 +247,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxEdge: 3000, uploadUntil: '', boxVisible: true, boxGalleryUrl: '', slideshowSeconds: 7, startTab: 'bingo', personTasks: 2, personPoints: 1, goneReports: 3,
   bingoOn: true, recordsOn: true, personsOn: true, challengesOn: true, cardsOn: false, cardPoints: 1, cardLabel: 'Aufgabe von der Karte', teamsOn: false, tables: [], greetingsOn: true, greetingsTo: 'das Brautpaar',
   musicOn: false, musicUrl: '', musicText: 'Welches Lied darf heute nicht fehlen? Wünsch es dir beim DJ.',
+  videosOn: false, videoMaxGb: 100,
   keepGps: false, venueLat: null, venueLon: null,
 };
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -251,7 +262,7 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   const out = { ...base };
   if (s?.visibility === 'all' || s?.visibility === 'own') out.visibility = s.visibility;
   if (s?.startTab === 'bingo' || s?.startTab === 'share') out.startTab = s.startTab;
-  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'cardsOn', 'teamsOn', 'greetingsOn', 'musicOn', 'keepGps'] as const)
+  for (const k of ['premoderate', 'guestDownload', 'shareFull', 'tasksFull', 'guestTasks', 'leaderboard', 'boxVisible', 'bingoOn', 'recordsOn', 'personsOn', 'challengesOn', 'cardsOn', 'teamsOn', 'greetingsOn', 'musicOn', 'videosOn', 'keepGps'] as const)
     if (typeof s?.[k] === 'boolean') out[k] = s[k];
   if (Array.isArray(s?.tables)) {
     const seen = new Set<string>();
@@ -281,6 +292,7 @@ export function cleanSettings(s: any, base: Settings = DEFAULT_SETTINGS): Settin
   if (Number.isInteger(s?.cardPoints)) out.cardPoints = Math.min(20, Math.max(1, s.cardPoints));
   if (typeof s?.cardLabel === 'string') out.cardLabel = s.cardLabel.replace(/\s+/g, ' ').trim().slice(0, 40) || DEFAULT_SETTINGS.cardLabel;
   if (Number.isInteger(s?.goneReports)) out.goneReports = Math.min(20, Math.max(1, s.goneReports));
+  if (Number.isInteger(s?.videoMaxGb)) out.videoMaxGb = Math.min(10000, Math.max(1, s.videoMaxGb));
   if (Number.isInteger(s?.maxEdge)) out.maxEdge = Math.min(8000, Math.max(1024, s.maxEdge));
   if (Number.isInteger(s?.slideshowSeconds)) out.slideshowSeconds = Math.min(60, Math.max(3, s.slideshowSeconds));
   if (typeof s?.uploadUntil === 'string' && (s.uploadUntil === '' || /^\d{4}-\d{2}-\d{2}$/.test(s.uploadUntil))) out.uploadUntil = s.uploadUntil;

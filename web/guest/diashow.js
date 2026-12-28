@@ -45,6 +45,10 @@ function askPassword(ev) {
   });
 }
 
+function renderCount() {
+  const n = photos.length, v = photos.filter((p) => p.video).length;
+  $('#count').textContent = `${n} ${!v ? (n === 1 ? 'Foto' : 'Fotos') : v === n ? (n === 1 ? 'Video' : 'Videos') : 'Fotos & Videos'}`;
+}
 async function refresh() {
   const r = await api('/api/slideshow');
   settings = r.settings;
@@ -54,7 +58,7 @@ async function refresh() {
   $('#board-box').hidden = !settings.leaderboard || !(settings.bingoOn || settings.recordsOn || settings.personsOn || settings.challengesOn || settings.cardsOn);
   greetings = r.greetings ?? []; greetTo = settings.greetingsTo ?? '';
   setChallenge(r.challenge);
-  $('#count').textContent = `${photos.length} ${photos.length === 1 ? 'Foto' : 'Fotos'}`;
+  renderCount();
   $('#waiting').hidden = photos.length > 0;
 }
 function renderBoard(list) {
@@ -89,7 +93,17 @@ function nextGreeting() {
   if (!greetings.length) return null;
   return greetings[greetIdx++ % greetings.length];
 }
+/* Videos laufen stumm über ihrem Standbild, höchstens VIDEO_MAX Sekunden. Spielt eines nicht, bleibt das Standbild stehen. */
+const VIDEO_MAX = 30;
+const vid = $('.layer.v');
+function stopVideo() { vid.classList.remove('on'); vid.pause(); if (vid.getAttribute('src')) { vid.removeAttribute('src'); vid.load(); } }
+function startVideo(p) { vid.muted = true; vid.src = `/vid/${p.file}.mp4?v=${p.video.v}`; vid.play().catch(() => {}); }
+vid.addEventListener('playing', () => { if (current?.video) vid.classList.add('on'); });
+/** So lange steht der Eintrag: Fotos wie eingestellt, Videos bis zum Ende. */
+const holdMs = (p) => Math.max(settings.slideshowSeconds || 7, p?.video ? Math.min(p.video.s + 1, VIDEO_MAX) : 0) * 1000;
+
 function showGreeting(g) {
+  stopVideo();
   $(`.layer.${front}`).classList.remove('on');
   $('.caption').hidden = true;
   const img = $('#greet-img');
@@ -116,13 +130,15 @@ function pick() {
 function show(item) {
   if (!item) return;
   $('#greet-card').hidden = true;
+  stopVideo();
   current = item.p;
   const back = front === 'a' ? 'b' : 'a';
   const img = $(`.layer.${back}`);
   img.onload = () => {
-    img.classList.remove('kb'); void img.offsetWidth; img.classList.add('on', 'kb');
+    img.classList.remove('kb'); void img.offsetWidth; img.classList.add('on'); img.classList.toggle('kb', !item.p.video);
     $(`.layer.${front}`).classList.remove('on');
     front = back;
+    if (item.p.video && current?.id === item.p.id) startVideo(item.p);
     const cap = $('.caption'); cap.hidden = false;
     $('.cap-guest').textContent = item.p.source === 'box' ? '📸 Fotobox' : item.p.guest;
     const val = item.p.record && item.p.value !== null ? ` · ${String(Math.round(item.p.value * 100) / 100).replace('.', ',')}${item.p.unit ? ' ' + item.p.unit : ''}` : '';
@@ -141,7 +157,7 @@ function next() {
     slideNo++;
     const g = (freshGreetings.length || (greetings.length && slideNo % 6 === 0)) ? nextGreeting() : null;
     if (g) { showGreeting(g); extra = Math.min(8, Math.round(g.text.length / 40)) * 1000; }
-    else show(pick());
+    else { show(pick()); extra = holdMs(current) - holdMs(null); }
   }
   timer = setTimeout(next, (settings.slideshowSeconds || 7) * 1000 + extra);
 }
@@ -157,7 +173,7 @@ function connect() {
     const p = JSON.parse(e.data);
     if (photos.some((x) => x.id === p.id)) return;
     photos.unshift(p); fresh.push(p.id);
-    $('#count').textContent = `${photos.length} Fotos`;
+    renderCount();
     if (photos.length === 1) next();
   });
   es.addEventListener('removed', (e) => {
@@ -176,7 +192,7 @@ function connect() {
 // Bedienung
 document.addEventListener('keydown', (e) => {
   if (e.key === ' ') { paused = !paused; document.body.classList.toggle('paused', paused); e.preventDefault(); }
-  if (e.key === 'ArrowRight') { show(pick()); clearTimeout(timer); timer = setTimeout(next, settings.slideshowSeconds * 1000); }
+  if (e.key === 'ArrowRight') { show(pick()); clearTimeout(timer); timer = setTimeout(next, holdMs(current)); }
   if (e.key === 'ArrowLeft') prev();
   if (e.key === 's' || e.key === 'S') { const off = $('#side').classList.toggle('off'); localStorage.setItem('show-side', off ? '0' : '1'); }
   if (e.key === 'p' || e.key === 'P') { const h = !$('#pw-line').hidden; $('#pw-line').hidden = h; localStorage.setItem('show-pw', h ? '0' : '1'); }

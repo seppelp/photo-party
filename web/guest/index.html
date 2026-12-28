@@ -96,7 +96,7 @@
       <!-- Teilen -->
       <div id="tab-share" class="tab" hidden>
         <div class="intro">
-          <h2>Fotos teilen</h2>
+          <h2 id="share-title">Fotos teilen</h2>
           <p>So viele du magst – Doppelte erkennen wir. Lass die Seite offen, bis alles oben ist.</p>
         </div>
         <button class="greet-cta" id="greet-btn" type="button" hidden>
@@ -106,9 +106,9 @@
         <label class="dropzone" id="dropzone">
           <input type="file" id="multi-input" class="visually-hidden" accept="image/*" multiple>
           <span class="dz-icon"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-camera"/></svg></span>
-          <span class="dz-text"><b>Fotos auswählen</b><small class="dz-drag">oder hierher ziehen</small></span>
+          <span class="dz-text"><b id="dz-title">Fotos auswählen</b><small class="dz-drag">oder hierher ziehen</small></span>
         </label>
-        <p class="hint gps-note" id="gps-note" hidden>📍 Bei Fotos, die auf der Feier entstanden sind, bleibt der Aufnahmeort in der Datei erhalten. Bei allen anderen wird er entfernt.</p>
+        <p class="hint gps-note" id="gps-note" hidden>📍 Bei Fotos, die auf der Feier entstanden sind, bleibt der Aufnahmeort in der Datei erhalten. Bei allen anderen wird er entfernt<span id="gps-video" hidden>, bei Videos immer</span>.</p>
         <p class="closed-note" id="closed-note" hidden>Das Hochladen ist für diese Feier beendet. Die Galerie kannst du weiter ansehen.</p>
         <div id="queue-list" class="queue-list"></div>
       </div>
@@ -298,6 +298,8 @@
     <button class="lb-close" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-x"/></svg></button>
     <button class="lb-prev" aria-label="Vorheriges"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-chevron-left"/></svg></button>
     <img class="lb-img" alt="">
+    <video class="lb-video" controls playsinline preload="metadata" hidden></video>
+    <p class="lb-video-note" hidden>Dieses Video wird noch für alle Geräte umgewandelt – gleich geht es hier.</p>
     <button class="lb-next" aria-label="Nächstes"><svg class="i" aria-hidden="true"><use href="/shared/icons.svg#i-chevron-right"/></svg></button>
     <div class="lb-info">
       <div class="lb-text"><b class="lb-guest"></b> <span class="lb-time muted"></span><div class="lb-task"></div><div class="lb-comment"></div></div>
